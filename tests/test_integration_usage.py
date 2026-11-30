@@ -498,3 +498,58 @@ async def test_mcp_show_retains_bound_tools_without_runtime_or_auth_entry(tmp_pa
         assert any("fixture_tool" in text for _, _, text in adapter.sent)
     finally:
         await router.close()
+
+
+async def test_mcp_inspect_falls_back_when_auth_status_is_explicitly_null():
+    http = FakeHttpClient(
+        [
+            _envelope({"metadata": {"cwd": "/bound"}}),
+            _envelope(
+                {
+                    "servers": [
+                        {
+                            "name": "srv",
+                            "config": {"transport": "stdio", "status": "connected"},
+                        }
+                    ]
+                }
+            ),
+            _envelope(
+                [
+                    {
+                        "id": "srv",
+                        "server_id": "srv",
+                        "runtime_name": "srv",
+                        "auth_status": None,
+                    }
+                ]
+            ),
+            _envelope({"tools": []}),
+        ]
+    )
+    async with KimiServerClient(
+        "http://127.0.0.1:43123", "token", http_client=http
+    ) as client:
+        inspection = await client.inspect_mcp("session-1")
+    assert inspection.auth_statuses == (("srv", "connected"),)
+
+
+async def test_plugins_list_shows_ids_only_for_duplicate_names(tmp_path):
+    class DuplicatePluginsClient(IntegrationClient):
+        async def list_plugins(self):
+            return (
+                PluginInfo("plugin-a", "Shared", True, "ready", "1.0", 1, 0),
+                PluginInfo("plugin-b", "shared", True, "ready", "1.0", 0, 1),
+                PluginInfo("plugin-unique", "Unique", True, "ready", "1.0", 1, 0),
+            )
+
+    router, _ = _router(tmp_path, DuplicatePluginsClient())
+    adapter = FakeAdapter()
+    try:
+        await router.handle_inbound(adapter, _message("/plugins"))
+    finally:
+        await router.close()
+
+    listing = adapter.sent[-1][2]
+    assert "`plugin-a`" in listing and "`plugin-b`" in listing
+    assert "plugin-unique" not in listing

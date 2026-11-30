@@ -993,3 +993,30 @@ async def test_off_session_interaction_retire_uses_friendly_switch_command(
     detail = adapter.outcomes[0][1].detail
     assert "/switch pondera ablation" in detail
     assert "session-control" not in detail
+
+
+async def test_off_session_interaction_retire_falls_back_to_session_id_when_untitled(
+    tmp_path: Path,
+) -> None:
+    client = FakeKimiClient()
+    client.sessions = [
+        {**_control_session(busy=True), "title": ""},
+        {**_control_session(), "id": "other", "title": "Other"},
+    ]
+    client.approvals["session-control"] = [
+        replace(_approval(), session_id="session-control")
+    ]
+    router, _ = _router(tmp_path, client)
+    adapter = FakeAdapter()
+    try:
+        await router.handle_inbound(adapter, _message("/status"))
+        await _wait_for(lambda: len(adapter.interactions) == 1)
+        assert adapter.interactions[0][2].session_title == "Untitled"
+        await router.handle_inbound(adapter, _message("/switch other"))
+        await _wait_for(lambda: len(adapter.outcomes) == 1)
+    finally:
+        await router.close()
+
+    detail = adapter.outcomes[0][1].detail
+    assert "/switch session-control" in detail
+    assert "/switch Untitled" not in detail

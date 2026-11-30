@@ -1334,6 +1334,11 @@ def _format_approval_input(value: object) -> str:
                 )
             )
             header = f"Diff ({path}):" if path else "Diff:"
+            if not diff_text and before != after:
+                return (
+                    f"{header}\nLine endings or trailing newline changed.\n"
+                    f"Before: {before!r}\nAfter: {after!r}"
+                )
             return f"{header}\n{diff_text}"
         diff = _first_str(value, "diff", "patch")
         if diff is not None:

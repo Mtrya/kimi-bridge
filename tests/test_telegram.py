@@ -1208,6 +1208,27 @@ def test_approval_text_formats_commands_and_diffs_without_raw_json() -> None:
     assert "-a = 1" in diff_text and "+a = 2" in diff_text
     assert '"old_string"' not in diff_text and '"before"' not in diff_text
 
+    newline_prompt = ApprovalPrompt(
+        interaction_id=base.interaction_id,
+        request=ApprovalRequest(
+            id=base.request.id,
+            session_id=base.request.session_id,
+            tool_name="Edit",
+            action="Edit file",
+            input_display={
+                "path": "script.sh",
+                "before": "#!/bin/sh\nexit 0\n",
+                "after": "#!/bin/sh\nexit 0",
+            },
+        ),
+        session_title=base.session_title,
+        workspace=base.workspace,
+    )
+    newline_text = telegram_module._approval_text(newline_prompt)
+    assert "Diff (script.sh):" in newline_text
+    assert "Line endings or trailing newline changed." in newline_text
+    assert "Before:" in newline_text and "After:" in newline_text
+
 
 async def test_restore_telegram_conversation_restores_interaction_recipient() -> None:
     api = FakeTelegramAPI()

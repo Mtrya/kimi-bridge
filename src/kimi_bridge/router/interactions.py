@@ -404,7 +404,13 @@ class _InteractionMixin:
 
             interaction_id = uuid.uuid4().hex
             session = await self._client.get_session(active.session_id)
-            session_title = str(session.get("title") or "Untitled")
+            raw_title = session.get("title")
+            pending_title = (
+                raw_title
+                if isinstance(raw_title, str) and raw_title.strip()
+                else None
+            )
+            prompt_title = pending_title or "Untitled"
             if kind == "approval":
                 assert isinstance(request, ApprovalRequest)
                 document = await self._client.get_plan_document(request)
@@ -412,7 +418,7 @@ class _InteractionMixin:
                 prompt = ApprovalPrompt(
                     interaction_id=interaction_id,
                     request=request,
-                    session_title=session_title,
+                    session_title=prompt_title,
                     workspace=str(session["metadata"]["cwd"]),
                     plan_preview=plan.text if plan is not None else None,
                 )
@@ -435,7 +441,7 @@ class _InteractionMixin:
                 prompt = QuestionPrompt(
                     interaction_id=interaction_id,
                     request=request,
-                    session_title=session_title,
+                    session_title=prompt_title,
                     workspace=str(session["metadata"]["cwd"]),
                 )
             message = await active.adapter.present_interaction(
@@ -452,7 +458,7 @@ class _InteractionMixin:
                 actor=active.actor,
                 message=message,
                 request=request,
-                session_title=session_title,
+                session_title=pending_title,
             )
             self._pending[active.conversation_key] = pending
             pending.timeout_task = asyncio.create_task(

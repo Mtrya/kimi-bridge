@@ -7639,7 +7639,7 @@ async def test_sessions_list_respects_configured_limit(tmp_path: Path) -> None:
     listing = next(text for text in texts if "1. " in text)
     assert "Beta" in listing and "Alpha" in listing
     assert "Control session" not in listing
-    assert "session-alpha" not in listing
+    assert "session-alpha" not in listing and "session-login" not in listing
 
 
 # --- inbound voice layering -------------------------------------------------
@@ -8373,9 +8373,53 @@ async def test_queue_and_lifecycle_replies_omit_raw_internal_ids(
 
     replies = [text for _ref, _conversation, text in adapter.sent]
     assert "Current work" in replies[0] and "Follow up check" in replies[0]
-    assert "prompt_active_uuid" not in replies[0] and "prompt_wait_uuid" not in replies[0]
+    assert "`prompt_active_uuid`" in replies[0] and "prompt_wait_uuid" not in replies[0]
     assert "Follow up check" in replies[1] and "prompt_wait_uuid" not in replies[1]
     assert "Follow up check" in replies[2] and "prompt_wait_uuid" not in replies[2]
-    assert "prompt-" not in replies[3]
-    assert "session-control" not in replies[4]
-    assert "session-control" not in replies[5]
+    assert replies[3] == "Prompt submitted."
+    assert "Reloaded the current session" in replies[4] and "session-control" not in replies[4]
+    assert "Archived the current session" in replies[5] and "session-control" not in replies[5]
+
+
+def test_format_sessions_disambiguates_only_colliding_entries() -> None:
+    from kimi_bridge.router.formatting import _format_sessions
+
+    distinct_timestamps = _format_sessions(
+        [
+            {
+                "id": "session-1",
+                "title": "Kimi: proj",
+                "busy": False,
+                "metadata": {"cwd": "/tmp/proj"},
+                "updated_at": "2026-07-01T10:00:00Z",
+            },
+            {
+                "id": "session-2",
+                "title": "Kimi: proj",
+                "busy": False,
+                "metadata": {"cwd": "/tmp/proj"},
+                "updated_at": "2026-07-02T10:00:00Z",
+            },
+        ]
+    )
+    assert "Updated: 2026-07-01 10:00:00 UTC" in distinct_timestamps
+    assert "Updated: 2026-07-02 10:00:00 UTC" in distinct_timestamps
+    assert "session-1" not in distinct_timestamps and "session-2" not in distinct_timestamps
+
+    no_timestamps = _format_sessions(
+        [
+            {
+                "id": "session-1",
+                "title": "Kimi: proj",
+                "busy": False,
+                "metadata": {"cwd": "/tmp/proj"},
+            },
+            {
+                "id": "session-2",
+                "title": "Kimi: proj",
+                "busy": False,
+                "metadata": {"cwd": "/tmp/proj"},
+            },
+        ]
+    )
+    assert "`session-1`" in no_timestamps and "`session-2`" in no_timestamps

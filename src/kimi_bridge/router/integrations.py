@@ -24,7 +24,9 @@ _AUTH_STATUS_LABELS: dict[str, str] = {
 }
 
 
-def _format_auth_status(status: str) -> str:
+def _format_auth_status(status: str | None) -> str:
+    if not status:
+        return "unknown"
     return _AUTH_STATUS_LABELS.get(status, status.replace("_", " ").replace("-", " "))
 
 
@@ -41,15 +43,21 @@ class _IntegrationMixin:
             return
         if not argument:
             plugins = await self._client.list_plugins()
-            text = (
-                "\n\n".join(
+            name_counts: dict[str, int] = {}
+            for item in plugins:
+                key = item.name.casefold()
+                name_counts[key] = name_counts.get(key, 0) + 1
+            blocks = []
+            for item in plugins:
+                block = (
                     f"**{item.name}** · {'enabled' if item.enabled else 'disabled'} · {item.state}\n"
                     f"{item.skill_count} skill{'s' if item.skill_count != 1 else ''} · "
                     f"{item.server_count} MCP server{'s' if item.server_count != 1 else ''}"
-                    for item in plugins
                 )
-                or "No installed Kimi plugins."
-            )
+                if name_counts[item.name.casefold()] > 1:
+                    block += f"\nID: {_inline_code(item.id)}"
+                blocks.append(block)
+            text = "\n\n".join(blocks) or "No installed Kimi plugins."
             await self._send_chunked(adapter, conversation, text)
             return
         verb, _, name = argument.partition(" ")
@@ -111,7 +119,7 @@ class _IntegrationMixin:
             await self._send_chunked(
                 adapter,
                 conversation,
-                f"✓ **Restart acknowledged** · {server.name}\n{MCP_RUNTIME_SCOPE}\nCheck with /mcp show {server.name}.",
+                f"✓ **Restart acknowledged** · {server.name}\n{MCP_RUNTIME_SCOPE}\nCheck with /mcp show {server.id}.",
             )
             return
         inspection = await self._client.inspect_mcp(

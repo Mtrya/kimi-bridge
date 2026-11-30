@@ -152,7 +152,7 @@ def _format_prompt_queue(queue: PromptQueue) -> str:
     active = queue.active
     lines = ["**Active prompt**"]
     lines.append(
-        f"{preview(active.text)}\n{active.status.capitalize()}"
+        f"{preview(active.text)}\n{active.status.capitalize()} · {_inline_code(active.id)}"
         if active is not None else "None"
     )
     if not queue.waiting:
@@ -228,12 +228,48 @@ def _chunk_text(text: str, limit: int | None) -> list[str]:
 def _format_sessions(sessions: list[dict[str, Any]]) -> str:
     if not sessions:
         return "No sessions found."
+    rows: list[tuple[str, str, str, dict[str, Any]]] = [
+        (
+            session.get("title") or "Untitled",
+            session.get("metadata", {}).get("cwd", "unknown workspace"),
+            "busy" if session.get("busy") else "idle",
+            session,
+        )
+        for session in sessions
+    ]
+    counts: dict[tuple[str, str, str], int] = {}
+    for title, workspace, status, _session in rows:
+        key = (title, workspace, status)
+        counts[key] = counts.get(key, 0) + 1
+    colliding_timestamps: dict[tuple[str, str, str, str], int] = {}
+    for title, workspace, status, session in rows:
+        if counts[(title, workspace, status)] > 1:
+            updated = session.get("updated_at")
+            ts_label = (
+                _format_timestamp(updated)
+                if updated is not None and str(updated).strip()
+                else ""
+            )
+            ts_key = (title, workspace, status, ts_label)
+            colliding_timestamps[ts_key] = colliding_timestamps.get(ts_key, 0) + 1
+
     lines: list[str] = []
-    for index, session in enumerate(sessions, 1):
-        title = session.get("title") or "Untitled"
-        workspace = session.get("metadata", {}).get("cwd", "unknown workspace")
-        status = "busy" if session.get("busy") else "idle"
-        lines.append(f"{index}. **{title}** · {status}\n   {_inline_code(workspace)}")
+    for index, (title, workspace, status, session) in enumerate(rows, 1):
+        entry = f"{index}. **{title}** · {status}\n   {_inline_code(workspace)}"
+        if counts[(title, workspace, status)] > 1:
+            updated = session.get("updated_at")
+            ts_label = (
+                _format_timestamp(updated)
+                if updated is not None and str(updated).strip()
+                else ""
+            )
+            if ts_label and colliding_timestamps[(title, workspace, status, ts_label)] == 1:
+                entry += f"\n   Updated: {ts_label}"
+            elif ts_label:
+                entry += f"\n   Updated: {ts_label} · ID: {_inline_code(str(session['id']))}"
+            else:
+                entry += f"\n   ID: {_inline_code(str(session['id']))}"
+        lines.append(entry)
     return "\n\n".join(lines)
 
 
