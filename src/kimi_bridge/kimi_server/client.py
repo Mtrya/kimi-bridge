@@ -394,8 +394,13 @@ class KimiServerClient(WorkspaceOperations, FileHistoryOperations, IntegrationOp
             try:
                 await self.update_profile(session_id, **profile)
             except KimiServerOperationError as exc:
+                LOGGER.warning(
+                    "created session %s, but applying initial settings failed: %s",
+                    session_id,
+                    exc,
+                )
                 raise KimiServerOperationError(
-                    f"Session {session_id} was created, but its settings could not be applied: {exc}"
+                    "The session was created, but its settings could not be applied."
                 ) from exc
         return session_id
 
@@ -459,7 +464,7 @@ class KimiServerClient(WorkspaceOperations, FileHistoryOperations, IntegrationOp
             raise
         if data.get("archived") is not True:
             raise KimiServerOperationError(
-                f"kimi server did not confirm archiving session {session_id!r}"
+                "Kimi did not confirm archiving the session."
             )
 
     async def is_session_archived(self, session_id: str) -> bool:

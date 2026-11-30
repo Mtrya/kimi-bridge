@@ -38,7 +38,12 @@ class _ObservationMixin:
         try:
             if not active.foreground:
                 session = await self._client.get_session(active.session_id)
-                title = str(session.get("title") or active.session_id)
+                raw_title = session.get("title")
+                title = (
+                    raw_title
+                    if isinstance(raw_title, str) and raw_title.strip()
+                    else None
+                )
                 text = _format_observation_notice(title, active.session_id, text)
             await active.adapter.send_notice_text(active.conversation, text)
         except Exception:
@@ -191,8 +196,13 @@ class _ObservationMixin:
                     continue
                 snapshot = event.get("snapshot", {})
                 text = _persisted_assistant_text(snapshot) or "No answer text."
-                if payload.get("reason") != "completed":
-                    text += f"\nSide question {payload.get('reason', 'ended')}."
+                reason = payload.get("reason")
+                if reason != "completed":
+                    suffix = {
+                        "cancelled": "Side question was cancelled.",
+                        "failed": "Side question failed.",
+                    }.get(str(reason), "Side question ended early.")
+                    text += f"\n{suffix}"
                 await self._send_chunked(
                     adapter, conversation, f"Side question\n\n{text}"
                 )

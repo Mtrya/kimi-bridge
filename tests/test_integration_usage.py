@@ -445,7 +445,8 @@ async def test_plugin_and_mcp_commands_remain_on_demand_and_restart_acknowledged
         await router.close()
     assert any("disabled" in text and "error" in text for _, _, text in adapter.sent)
     assert any(
-        "oauth-required" in text and "available" in text for _, _, text in adapter.sent
+        "OAuth sign-in required" in text and "available" in text
+        for _, _, text in adapter.sent
     )
     assert (
         "Restart acknowledged" in adapter.sent[-1][2]

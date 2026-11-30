@@ -84,7 +84,7 @@ def _select(
         ]
     if len(matches) != 1:
         raise KimiServerOperationError(
-            "Integration name is unknown or ambiguous; use its native ID"
+            "Integration name is unknown or ambiguous; check /plugins or /mcp servers."
         )
     return matches[0]
 
@@ -110,14 +110,14 @@ class IntegrationOperations:
     async def _integration_request(self, operation: str, **kwargs: Any):
         try:
             return await self._request_operation(operation, **kwargs)
-        except KimiServerAPIError as exc:
+        except KimiServerAPIError:
             # Native integration errors can include token-bearing configuration.
             raise KimiServerOperationError(
-                f"Native integration request failed (code {exc.code}). Inspect diagnostics in Kimi."
+                "Integration request failed. Inspect diagnostics in Kimi."
             ) from None
         except KimiServerTransportError:
             raise KimiServerOperationError(
-                "Native integration request could not be read."
+                "Integration request could not be completed."
             ) from None
 
     async def _integration_tools(self, session_id: str) -> tuple[ToolInfo, ...]:

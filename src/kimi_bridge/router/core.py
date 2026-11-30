@@ -27,7 +27,11 @@ from ..speech import SpeechTranscriber
 from ..state import BridgeState, ConversationBinding, StateStore
 from .commands import _CommandMixin
 from .files import _save_inbound_files
-from .formatting import _conversation_key, _title_from_message
+from .formatting import (
+    _conversation_key,
+    _format_operation_error_detail,
+    _title_from_message,
+)
 from .interactions import _InteractionMixin
 from .models import _ActiveStream, _CompactionWaiter, _PendingInteraction
 from .rendering import _RenderingMixin
@@ -107,12 +111,14 @@ class ChatRouter(_CommandMixin, _InteractionMixin, _SessionMixin, _RenderingMixi
         self._command_tasks: set[asyncio.Task[None]] = set()
         self._session_choices: dict[str, list[dict[str, Any]]] = {}
         self._task_choices: dict[
-            tuple[str, ConversationRef], tuple[str, tuple[str, ...]]
+            tuple[str, ConversationRef], tuple[str, tuple[tuple[str, str], ...]]
         ] = {}
         self._file_choices: dict[tuple[str, ConversationRef], tuple[str, FileContext, tuple[_FileChoice, ...]]] = {}
-        self._agent_choices: dict[tuple[str, ConversationRef], tuple[str, tuple[str, ...]]] = {}
+        self._agent_choices: dict[
+            tuple[str, ConversationRef], tuple[str, tuple[tuple[str, str], ...]]
+        ] = {}
         self._queue_choices: dict[
-            tuple[str, ConversationRef], tuple[str, tuple[str, ...]]
+            tuple[str, ConversationRef], tuple[str, tuple[tuple[str, str], ...]]
         ] = {}
         self._verified_session_profiles: set[str] = set()
         self._active: _ActiveStream | None = None
@@ -255,11 +261,11 @@ class ChatRouter(_CommandMixin, _InteractionMixin, _SessionMixin, _RenderingMixi
         elif isinstance(exc, PromptSteeringError):
             detail = "could not be confirmed" if exc.uncertain else "failed"
             text = (
-                f"{operation}: prompt {exc.submission.prompt_id} was submitted, "
+                f"{operation}: your message was submitted, "
                 f"but steering {detail}. Check /status or /history before resending."
             )
         else:
-            text = f"{operation} failed: {exc}"
+            text = f"{operation} failed: {_format_operation_error_detail(exc)}"
         await self._send_chunked(adapter, conversation, text)
 
     async def _report_prompt_outcome(

@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 from ..kimi_server import (
+    AgentActivity,
     FileContext,
     GoalActivity,
     GoalInfo,
+    KimiServerAPIError,
+    KimiServerOperationError,
     KimiServerProtocolError,
+    KimiServerTransportError,
     ModelInfo,
     PromptQueue,
     SecondaryModelConfig,
@@ -26,6 +31,7 @@ from ..platforms.base import InboundInteraction, InboundMessage
 
 
 SESSION_TITLE_LIMIT = 80
+OBSERVATION_SWITCH_TITLE_LIMIT = 48
 TASK_DESCRIPTION_LIMIT = 100
 TASK_COMMAND_LIMIT = 500
 HISTORY_DEFAULT_COUNT = 10
@@ -38,6 +44,104 @@ _TASK_STATUS_DISPLAY: dict[TaskStatus, tuple[int, str, str]] = {
     "cancelled": (2, "−", "Cancelled"),
     "completed": (3, "✓", "Completed"),
 }
+_BACKGROUND_OUTCOME_LABELS: dict[str, str] = {
+    "backgrounded": "moved to background",
+    "already_background": "already running in background",
+    "ended": "already ended",
+    "unsupported": "cannot be backgrounded",
+}
+_GOAL_STATUS_LABELS: dict[str, str] = {
+    "active": "Active",
+    "paused": "Paused",
+    "blocked": "Blocked",
+    "complete": "Completed",
+}
+_ATTACHMENT_TYPE_LABELS: dict[str, str] = {
+    "image": "image",
+    "image_url": "image",
+    "video": "video",
+    "video_url": "video",
+    "audio": "audio",
+    "input_audio": "audio",
+    "file": "file",
+}
+_IDENTIFIER_RE = re.compile(r"[a-z0-9]+(?:[_-][a-z0-9]+)*")
+
+
+def _session_label(session: dict[str, Any]) -> str:
+    raw = session.get("title")
+    if isinstance(raw, str) and raw.strip():
+        return _title_from_text(raw)
+    return "Untitled"
+
+
+def _switch_command_target(title: str | None, session_id: str) -> str:
+    if isinstance(title, str):
+        collapsed = " ".join(title.split())
+        if (
+            collapsed
+            and collapsed != session_id
+            and len(collapsed) <= OBSERVATION_SWITCH_TITLE_LIMIT
+            and not collapsed.isdecimal()
+            and "`" not in collapsed
+        ):
+            return collapsed
+    return session_id
+
+
+def _switch_back_detail(title: str | None, session_id: str) -> str:
+    target = _switch_command_target(title, session_id)
+    if target != session_id:
+        return f"Switch back with /switch {target} to answer."
+    label = (
+        _title_from_text(title)
+        if isinstance(title, str) and title.strip()
+        else "Untitled"
+    )
+    return f"Switch back to {label} with /switch {session_id} to answer."
+
+
+def _format_operation_error_detail(exc: Exception) -> str:
+    if isinstance(exc, KimiServerAPIError):
+        return exc.message
+    if isinstance(exc, KimiServerTransportError):
+        return "Could not reach Kimi Code. Try again in a moment."
+    if isinstance(exc, KimiServerProtocolError):
+        return "Received an unexpected response from Kimi Code. Check the bridge logs."
+    if isinstance(exc, KimiServerOperationError):
+        return str(exc)
+    return "An unexpected error occurred. Check the bridge logs."
+
+
+def _format_background_outcome(outcome: str) -> str:
+    return _BACKGROUND_OUTCOME_LABELS.get(outcome, outcome.replace("_", " "))
+
+
+def _agent_label(agent: AgentActivity) -> str:
+    if agent.id == "main":
+        return "Main agent"
+    if agent.assignment:
+        return _truncate(_one_line(agent.assignment), 80)
+    if agent.task is not None and agent.task.swarm_index is not None:
+        return f"Subagent #{agent.task.swarm_index + 1}"
+    return "Subagent"
+
+
+def _humanize_identifier(value: str) -> str:
+    stripped = value.strip()
+    if _IDENTIFIER_RE.fullmatch(stripped):
+        return stripped.replace("_", " ").replace("-", " ").capitalize()
+    return value
+
+
+def _attachment_label(part: dict[str, Any]) -> str:
+    name = part.get("name") or part.get("file_name") or part.get("filename")
+    if isinstance(name, str) and name:
+        return name
+    part_type = part.get("type")
+    if isinstance(part_type, str) and part_type:
+        return _ATTACHMENT_TYPE_LABELS.get(part_type, part_type.replace("_", " "))
+    return "file"
 
 
 def _format_prompt_queue(queue: PromptQueue) -> str:
@@ -48,7 +152,7 @@ def _format_prompt_queue(queue: PromptQueue) -> str:
     active = queue.active
     lines = ["**Active prompt**"]
     lines.append(
-        f"{preview(active.text)}\n`{active.id}` · {active.status}"
+        f"{preview(active.text)}\n{active.status.capitalize()}"
         if active is not None else "None"
     )
     if not queue.waiting:
@@ -56,7 +160,7 @@ def _format_prompt_queue(queue: PromptQueue) -> str:
     else:
         lines.append(f"\n**Waiting · {len(queue.waiting)}**")
     for index, prompt in enumerate(queue.waiting, 1):
-        lines.append(f"{index}. **{preview(prompt.text)}**\n   `{prompt.id}` · {prompt.status}\n")
+        lines.append(f"{index}. **{preview(prompt.text)}**\n   {prompt.status.capitalize()}\n")
     return "\n".join(lines)
 
 
@@ -69,8 +173,14 @@ def _format_session_notice(notice: SessionNotice) -> str:
     return "\n\n".join(lines)
 
 
-def _format_observation_notice(title: str, session_id: str, text: str) -> str:
-    return f"**{_title_from_text(title)}**\n\n{text}\n\n{_inline_code(f'/switch {session_id}')}"
+def _format_observation_notice(title: str | None, session_id: str, text: str) -> str:
+    heading = (
+        _title_from_text(title)
+        if isinstance(title, str) and title.strip()
+        else "Untitled"
+    )
+    target = _switch_command_target(title, session_id)
+    return f"**{heading}**\n\n{text}\n\n{_inline_code(f'/switch {target}')}"
 
 
 def _format_goal_notice(goal: GoalActivity) -> str:
@@ -80,8 +190,7 @@ def _format_goal_notice(goal: GoalActivity) -> str:
 
 def _format_task_notice(task: TaskInfo) -> str:
     _, icon, label = _TASK_STATUS_DISPLAY[task.status]
-    summary = _task_summary(task) if task.description else _inline_code(task.id)
-    return f"{icon} **{label}** · {task.kind}\n{summary}"
+    return f"{icon} **{label}** · {task.kind}\n{_task_summary(task)}"
 
 
 def _conversation_key(message: InboundMessage | InboundInteraction) -> str:
@@ -124,7 +233,7 @@ def _format_sessions(sessions: list[dict[str, Any]]) -> str:
         title = session.get("title") or "Untitled"
         workspace = session.get("metadata", {}).get("cwd", "unknown workspace")
         status = "busy" if session.get("busy") else "idle"
-        lines.append(f"{index}. **{title}** · {status}\n   {_inline_code(workspace)}\n   ID: {_inline_code(session['id'])}")
+        lines.append(f"{index}. **{title}** · {status}\n   {_inline_code(workspace)}")
     return "\n\n".join(lines)
 
 
@@ -211,8 +320,9 @@ def _format_status(
     ]
     if profile.pending_interaction != "none":
         lines.append(f"Pending: {profile.pending_interaction}")
-    lines.extend(("", "› **Working folder**", _inline_code(context.cwd), f"Target: {context.environment_id}"))
+    lines.extend(("", "› **Working folder**", _inline_code(context.cwd)))
     if context.environment_id != "local":
+        lines.append(f"Target: {context.environment_id}")
         lines.append(f"Host workspace: {_inline_code(context.workspace.primary)}")
     elif context.workspace.primary != context.cwd:
         lines.append(f"Primary folder: {_inline_code(context.workspace.primary)}")
@@ -265,24 +375,26 @@ def _format_tasks(tasks: list[TaskInfo], status: TaskStatus | None) -> str:
                 (
                     f"{index}. {icon} **{label}** · {task.kind}",
                     _task_summary(task),
-                    f"`{task.id}`",
                 )
             )
         )
-    blocks.append("Use /tasks show <n|id> or /tasks cancel <n|id>.")
+    blocks.append("Use /tasks show <n> or /tasks cancel <n>.")
     return "\n\n".join(blocks)
 
 
 def _format_task_detail(task: TaskInfo) -> str:
     _, icon, label = _TASK_STATUS_DISPLAY[task.status]
-    lines = [f"{icon} **{label}** · {task.kind}", f"`{task.id}`"]
+    lines = [f"{icon} **{label}** · {task.kind}"]
     if not _is_command_description(task):
-        lines.extend(("", _truncate(_one_line(task.description), TASK_DESCRIPTION_LIMIT)))
+        description = _one_line(task.description)
+        if description:
+            lines.extend(("", _truncate(description, TASK_DESCRIPTION_LIMIT)))
     if task.command is not None:
         command = _truncate(_one_line(task.command), TASK_COMMAND_LIMIT)
         lines.extend(("", "**Command**", _inline_code(command)))
 
     lines.extend(("", "**Timing**", _format_task_timing(task)))
+    lines.extend(("", f"Task ID: {_inline_code(task.id)}"))
 
     output_heading = "**Output tail"
     if task.output_bytes is not None:
@@ -307,8 +419,13 @@ def _task_summary(task: TaskInfo) -> str:
         assert task.command is not None
         command = _truncate(_one_line(task.command), TASK_DESCRIPTION_LIMIT)
         return f"Command · {_inline_code(command)}"
-    description = _one_line(task.description) or "No description."
-    return _truncate(description, TASK_DESCRIPTION_LIMIT)
+    description = _one_line(task.description)
+    if description:
+        return _truncate(description, TASK_DESCRIPTION_LIMIT)
+    if task.command is not None:
+        command = _truncate(_one_line(task.command), TASK_DESCRIPTION_LIMIT)
+        return f"Command · {_inline_code(command)}"
+    return f"{task.kind.capitalize()} task"
 
 
 def _is_command_description(task: TaskInfo) -> bool:
@@ -384,7 +501,8 @@ def _format_goal(goal: GoalInfo | None) -> str:
     if goal is None:
         return "No active goal."
     budget = goal.budget
-    lines = [f"› **Goal · {goal.status}**", goal.objective]
+    status_label = _GOAL_STATUS_LABELS.get(goal.status, goal.status.capitalize())
+    lines = [f"› **Goal · {status_label}**", goal.objective]
     if goal.completion_criterion is not None:
         lines.extend(("", "**Done when**", goal.completion_criterion))
     lines.extend((
@@ -417,7 +535,7 @@ def _format_goal(goal: GoalInfo | None) -> str:
     if budget.over_budget:
         lines.append("**Budget exceeded.**")
     if goal.terminal_reason is not None:
-        lines.extend(("", "**Outcome**", goal.terminal_reason))
+        lines.extend(("", "**Outcome**", _humanize_identifier(goal.terminal_reason)))
     return "\n".join(lines)
 
 
@@ -629,15 +747,7 @@ def _history_item_text(
         elif part_type in {"thinking", "tool_use", "tool_result"}:
             continue
         else:
-            name = (
-                part.get("name") or part.get("file_name") or part.get("filename")
-            )
-            label = (
-                name
-                if isinstance(name, str) and name
-                else str(part_type or "unknown")
-            )
-            attachments.append(f"[attachment: {label}]")
+            attachments.append(f"[attachment: {_attachment_label(part)}]")
     body = "\n".join([*texts, *attachments]).strip()
     if not body:
         return None

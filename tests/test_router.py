@@ -1622,7 +1622,8 @@ async def test_bridge_commands_switch_stop_and_mode(
     ):
         assert f"**{command}**" in help_text
     assert any(all(value in text for value in ("Alpha", "idle", "Beta", "busy")) for text in texts)
-    assert any("Switched to session-b" in text for text in texts)
+    assert any("Switched to **Beta**" in text for text in texts)
+    assert not any("session-b" in text for text in texts)
     assert any("Permission mode: yolo" in text for text in texts)
     assert any(text == "Stopped." for text in texts)
     assert client.profile_updates == [("session-b", {"permission_mode": "yolo"})]
@@ -2134,7 +2135,7 @@ async def test_task_commands_filter_bound_output_and_cancel_while_busy(
     task_list = texts[0]
     assert "**Running tasks · 1**" in task_list
     assert "Command · `sleep 60`" in task_list
-    assert "`task-running`" in task_list
+    assert "`task-running`" not in task_list
     assert "`task-complete`" not in task_list
     all_tasks = texts[1]
     assert "**Tasks · 2**" in all_tasks
@@ -2142,9 +2143,10 @@ async def test_task_commands_filter_bound_output_and_cancel_while_busy(
     assert "**Completed tasks · 1**" in texts[2]
     detail = texts[4]
     assert "**Command**\n`sleep 60`" in detail
+    assert "Task ID: `task-running`" in detail
     assert "**Output tail · 9.8 KiB**\nlast output" in detail
     assert "Started 2026-07-23 10:55:54 UTC" in detail
-    assert any(text == "Cancelled task task-running" for text in texts)
+    assert any(text == "Cancelled task." for text in texts)
     assert any("Usage: /tasks" in text for text in texts)
 
 
@@ -2173,17 +2175,23 @@ async def test_task_numbers_follow_display_order_until_next_listing(
     try:
         await router.handle_inbound(adapter, _message("/tasks all"))
         displayed = adapter.sent[-1][2]
-        entries = [block for block in displayed.split("\n\n") if "`task-" in block]
+        entries = [
+            block
+            for block in displayed.split("\n\n")
+            if block[:2].endswith(".") and block[0].isdigit()
+        ]
         expected_ids = [
             "task-running",
             "task-failed",
             "task-cancelled",
             "task-completed",
         ]
+        expected_labels = ["Running", "Failed", "Cancelled", "Completed"]
         assert len(entries) == len(expected_ids)
-        for index, (entry, task_id) in enumerate(zip(entries, expected_ids), 1):
+        for index, (entry, label) in enumerate(zip(entries, expected_labels), 1):
             assert entry.startswith(f"{index}. ")
-            assert f"`{task_id}`" in entry
+            assert label in entry
+            assert "`task-" not in entry
 
         # The live order and statuses change after the list was displayed.
         client.tasks["session-control"] = [
@@ -2899,8 +2907,10 @@ async def test_compact_edits_progress_for_api_and_stream_failures(
     assert len(adapter.edits) == 2
     assert adapter.edits[0][0] == adapter.sent[0][0]
     assert "No messages to compact" in adapter.edits[0][1]
+    assert "40910" not in adapter.edits[0][1]
     assert adapter.edits[1][0] == adapter.sent[1][0]
-    assert "event stream failed" in adapter.edits[1][1]
+    assert "event stream" in adapter.edits[1][1]
+    assert "socket lost" not in adapter.edits[1][1]
     assert "event delivery stopped" in adapter.final_texts[0][2]
     assert "retry" in adapter.final_texts[0][2]
 
@@ -3000,8 +3010,8 @@ async def test_compact_non_editable_renders_api_and_stream_failures(
     assert adapter.edits == []
     replies = [text for _ref, _conversation, text in adapter.final_texts]
     assert replies[:2] == [
-        "Compaction failed: kimi server API error 40910: No messages to compact",
-        "Compaction failed: kimi event stream failed: socket lost",
+        "Compaction failed: No messages to compact",
+        "Compaction failed: The event stream was interrupted. Check /history.",
     ]
     assert "event delivery stopped" in replies[2]
     assert "retry" in replies[2]
@@ -3288,7 +3298,7 @@ async def test_switch_confirmation_includes_history_recap(tmp_path: Path) -> Non
         await router.close()
 
     texts = [text for _ref, _conversation, text in adapter.sent]
-    recap = next(text for text in texts if text.startswith("Switched to session-login"))
+    recap = next(text for text in texts if text.startswith("Switched to **Login refactor**"))
     assert "**Last 2 messages:**" in recap
     assert "[assistant]\nlogin answer" in recap
 
@@ -3354,8 +3364,9 @@ async def test_goal_status_reports_none_and_all_public_fields_while_busy(
     assert texts[0] == "No active goal."
     status = texts[1]
     goal = client.goals["session-control"]
-    for value in (goal.objective, goal.status, goal.completion_criterion, goal.terminal_reason):
+    for value in (goal.objective, goal.completion_criterion, goal.terminal_reason):
         assert value in status
+    assert "active" in status.lower()
     for value in ("3 turns", "4200 tokens", "1 min 5 s"):
         assert value in status
     for label, values in (("Tokens", ("10000", "5800")), ("Turns", ("8", "5")), ("Time", ("2 min", "55 s"))):
@@ -3549,7 +3560,7 @@ async def test_goal_pause_aborts_busy_turn_and_cancels_pending_interaction(
         "stale",
     ]
     texts = [text for _ref, _conversation, text in adapter.sent]
-    assert any(client.goals["session-1"].objective in text and "paused" in text for text in texts)
+    assert any(client.goals["session-1"].objective in text and "paused" in text.lower() for text in texts)
 
 
 async def test_goal_cancel_keeps_origin_interaction_after_session_switch(
@@ -3802,7 +3813,9 @@ async def test_switch_stream_failure_is_visible_and_does_not_rebind(
 
     texts = [text for _message, _conversation, text in adapter.sent]
     assert any(
-        "session-broken" in text and "workspace root does not exist" in text
+        "Broken" in text
+        and "workspace root does not exist" in text
+        and "session-broken" not in text
         for text in texts
     )
     binding = store.load().bindings["feishu:cli_bot:ou_user"]
@@ -3919,7 +3932,8 @@ async def test_delivery_failures_preserve_acceptance_and_allow_next_message(
     text = adapter.final_texts[0][2]
     assert "/status" in text and "/history" in text
     if isinstance(error, PromptSteeringError):
-        assert error.submission.prompt_id in text
+        assert "submitted" in text
+        assert error.submission.prompt_id not in text
     client.prompt_error = None
     await router.handle_inbound(adapter, _message("next"))
     assert len(client.prompts) == 2
@@ -5176,7 +5190,8 @@ async def test_prompt_upload_transport_failure_is_reported_without_escaping(
     assert len(client.prompts) == 2
     assert len(adapter.sent) == 1
     assert adapter.final_texts == adapter.sent
-    assert "POST /files failed: ReadError" in adapter.sent[0][2]
+    assert "Could not reach Kimi Code" in adapter.sent[0][2]
+    assert "POST /files" not in adapter.sent[0][2]
 
 
 async def test_files_send_dispatches_one_file_with_workspace_resolution_and_mime(
@@ -5406,7 +5421,7 @@ async def test_files_send_expands_fullwidth_tilde_inside_home_workspace(
         OutboundFile("notes.txt", b"hello", "text/plain")
     ]
     assert [text for _ref, _conversation, text in adapter.sent] == [
-        "Command failed: kimi server API error 40409: file missing"
+        "Command failed: file missing"
     ]
 
 
@@ -5442,7 +5457,8 @@ async def test_files_send_surfaces_platform_error_without_kimi_relabeling(
     finally:
         await router.close()
 
-    assert adapter.sent[-1][2] == "File send failed: platform size limit"
+    assert "Could not send the file" in adapter.sent[-1][2]
+    assert "platform size limit" not in adapter.sent[-1][2]
     assert "Command failed" not in adapter.sent[-1][2]
 
 
@@ -7411,8 +7427,8 @@ async def test_switch_by_exact_title_or_id(tmp_path: Path) -> None:
         await router.close()
 
     texts = [text for _ref, _conversation, text in adapter.sent]
-    assert any(text == "Switched to session-login" for text in texts)
-    assert any(text == "Switched to session-control" for text in texts)
+    assert any(text == "Switched to **Login refactor**" for text in texts)
+    assert any(text == "Switched to **Control session**" for text in texts)
     binding = store.load().bindings["feishu:cli_bot:ou_user"]
     assert binding.session_id == "session-control"
 
@@ -7448,9 +7464,9 @@ async def test_switch_by_ambiguous_title_offers_numbered_candidates(
     candidates = next(
         text for text in texts if text.startswith("Multiple sessions match")
     )
-    assert candidates.index("session-dup-new") < candidates.index("session-dup-old")
-    assert "/tmp/new" in candidates and "/tmp/old" in candidates
-    assert any(text == "Switched to session-dup-new" for text in texts)
+    assert candidates.index("/tmp/new") < candidates.index("/tmp/old")
+    assert "session-dup-new" not in candidates and "session-dup-old" not in candidates
+    assert any(text == "Switched to **duplicate**" for text in texts)
     binding = store.load().bindings["feishu:cli_bot:ou_user"]
     assert binding.session_id == "session-dup-new"
 
@@ -7530,7 +7546,7 @@ async def test_switch_by_title_dedupes_busy_state_flip(
 
     texts = [text for _ref, _conversation, text in adapter.sent]
     assert not any(text.startswith("Multiple sessions match") for text in texts)
-    assert any(text == "Switched to session-flip" for text in texts)
+    assert any(text == "Switched to **Flipping**" for text in texts)
 
 
 async def test_switch_by_unknown_title_reports_not_found(tmp_path: Path) -> None:
@@ -7586,15 +7602,15 @@ async def test_sessions_search_matches_title_and_workspace_across_pages(
 
     texts = [text for _ref, _conversation, text in adapter.sent]
     assert any(text == "Usage: /sessions search <keyword>" for text in texts)
-    gamma = next(text for text in texts if "session-gamma" in text)
-    assert "Gamma" in gamma
+    gamma = next(text for text in texts if "Gamma" in text and "1. " in text)
+    assert "/tmp/gamma" in gamma and "session-gamma" not in gamma
     alpha = next(
-        text for text in texts if "session-alpha" in text and "1. " in text
+        text for text in texts if "Alpha project" in text and "1. " in text
     )
-    assert "Alpha project" in alpha and "Beta" not in alpha
+    assert "Alpha project" in alpha and "Beta" not in alpha and "session-alpha" not in alpha
     # A page size of 1 forces paging deep enough to reach every session.
     assert any(call.get("before_id") == "session-control" for call in client.list_calls)
-    assert any(text == "Switched to session-alpha" for text in texts)
+    assert any(text == "Switched to **Alpha project**" for text in texts)
     binding = store.load().bindings["feishu:cli_bot:ou_user"]
     assert binding.session_id == "session-alpha"
 
@@ -7620,9 +7636,10 @@ async def test_sessions_list_respects_configured_limit(tmp_path: Path) -> None:
         await router.close()
 
     texts = [text for _ref, _conversation, text in adapter.sent]
-    listing = next(text for text in texts if "session-alpha" in text)
+    listing = next(text for text in texts if "1. " in text)
     assert "Beta" in listing and "Alpha" in listing
     assert "Control session" not in listing
+    assert "session-alpha" not in listing
 
 
 # --- inbound voice layering -------------------------------------------------
@@ -7950,7 +7967,16 @@ async def test_archive_failure_keeps_binding_stream_and_choices(tmp_path: Path, 
         assert router._active.task is not None and not router._active.task.done()
         assert previous_stream.done()
         assert client.subscriptions == ["session-control", "session-control"]
-        assert str(error) in adapter.sent[-1][2]
+        reply = adapter.sent[-1][2]
+        assert reply.startswith("Command failed: ")
+        if isinstance(error, KimiServerAPIError):
+            assert error.message in reply
+            assert str(error.code) not in reply
+        elif isinstance(error, KimiServerTransportError):
+            assert "Could not reach Kimi Code" in reply
+            assert "Connection lost" not in reply
+        else:
+            assert str(error) in reply
     finally:
         await router.close()
 
@@ -8272,3 +8298,84 @@ async def test_reload_default_refresh_failure_invalidates_profile_and_new_sessio
         assert (await client.get_session_status(created.session_id)).model == "kimi-code/next"
     finally:
         await router.close()
+
+
+async def test_api_error_strips_internal_code_and_request_id_from_chat(
+    tmp_path: Path, caplog
+) -> None:
+    client = FakeKimiClient()
+    client.sessions = [_control_session()]
+    client.undo_error = KimiServerAPIError(
+        40911, "Nothing to undo", request_id="req_9f8a7b6c"
+    )
+    store = StateStore(tmp_path / "state.json")
+    _bind_control_session(store)
+    adapter = FakeAdapter()
+    router = ChatRouter(
+        client,  # type: ignore[arg-type]
+        state_store=store,
+        default_workspace=tmp_path,
+        model="kimi-code/k3",
+    )
+    try:
+        await router.handle_inbound(adapter, _message("/undo"))
+    finally:
+        await router.close()
+
+    reply = adapter.sent[-1][2]
+    assert reply == "Command failed: Nothing to undo"
+    assert "40911" not in reply
+    assert "req_9f8a7b6c" not in reply
+    assert "req_9f8a7b6c" in caplog.text
+
+
+async def test_queue_and_lifecycle_replies_omit_raw_internal_ids(
+    tmp_path: Path,
+) -> None:
+    from kimi_bridge.kimi_server import PromptQueue, QueuedPrompt
+
+    class QueueClient(FakeKimiClient):
+        async def get_prompt_queue(self, session_id: str) -> PromptQueue:
+            return PromptQueue(
+                active=QueuedPrompt("prompt_active_uuid", "running", "Current work"),
+                waiting=(
+                    QueuedPrompt("prompt_wait_uuid", "queued", "Follow up check"),
+                ),
+            )
+
+        async def cancel_prompt(self, session_id: str, prompt_id: str) -> bool:
+            assert prompt_id == "prompt_wait_uuid"
+            return True
+
+        async def steer_prompt(self, session_id: str, prompt_id: str) -> None:
+            assert prompt_id == "prompt_wait_uuid"
+
+    client = QueueClient()
+    client.sessions = [_control_session()]
+    store = StateStore(tmp_path / "state.json")
+    _bind_control_session(store)
+    adapter = FakeAdapter()
+    router = ChatRouter(
+        client,  # type: ignore[arg-type]
+        state_store=store,
+        default_workspace=tmp_path,
+        model="kimi-code/k3",
+    )
+    try:
+        await router.handle_inbound(adapter, _message("/queue"))
+        await router.handle_inbound(adapter, _message("/queue cancel 1"))
+        await router.handle_inbound(adapter, _message("/queue steer 1"))
+        await router.handle_inbound(adapter, _message("/queue Next task"))
+        await router.handle_inbound(adapter, _message("/reload"))
+        await router.handle_inbound(adapter, _message("/archive"))
+    finally:
+        await router.close()
+
+    replies = [text for _ref, _conversation, text in adapter.sent]
+    assert "Current work" in replies[0] and "Follow up check" in replies[0]
+    assert "prompt_active_uuid" not in replies[0] and "prompt_wait_uuid" not in replies[0]
+    assert "Follow up check" in replies[1] and "prompt_wait_uuid" not in replies[1]
+    assert "Follow up check" in replies[2] and "prompt_wait_uuid" not in replies[2]
+    assert "prompt-" not in replies[3]
+    assert "session-control" not in replies[4]
+    assert "session-control" not in replies[5]

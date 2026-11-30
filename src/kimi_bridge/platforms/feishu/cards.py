@@ -234,7 +234,7 @@ def _approval_context(prompt: ApprovalPrompt) -> dict[str, Any]:
                     {
                         "tag": "markdown",
                         "content": (
-                            "<text_tag color='neutral'>cwd</text_tag> "
+                            "<text_tag color='neutral'>Workspace</text_tag> "
                             f"**{_escape_markdown(workspace_name)}**"
                         ),
                     },
@@ -252,10 +252,7 @@ def _approval_context(prompt: ApprovalPrompt) -> dict[str, Any]:
                         "tag": "div",
                         "text": {
                             "tag": "plain_text",
-                            "content": (
-                                f"{prompt.request.tool_name} · "
-                                f"{prompt.request.action}"
-                            ),
+                            "content": _approval_action_summary(prompt),
                             "lines": 3,
                         },
                     },
@@ -263,6 +260,17 @@ def _approval_context(prompt: ApprovalPrompt) -> dict[str, Any]:
             }
         ],
     }
+
+
+def _approval_action_summary(prompt: ApprovalPrompt) -> str:
+    tool_label = (
+        "Plan review"
+        if prompt.plan_preview is not None or prompt.request.tool_name == "ExitPlanMode"
+        else prompt.request.tool_name
+    )
+    if prompt.request.action and prompt.request.action != "Approval required":
+        return f"{tool_label} · {prompt.request.action}"
+    return tool_label
 
 
 def _approval_preview(value: object) -> dict[str, Any]:

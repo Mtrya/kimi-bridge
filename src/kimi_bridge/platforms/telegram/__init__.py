@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from difflib import unified_diff
 import json
 import logging
 import secrets
@@ -1294,26 +1295,69 @@ def _reply_to_message_id(message: dict[str, Any]) -> str | None:
 
 def _approval_text(prompt: ApprovalPrompt) -> str:
     request = prompt.request
-    summary = ""
-    if request.input_display is not None:
-        summary = json.dumps(
-            request.input_display,
-            ensure_ascii=False,
-            indent=2,
-            default=str,
-        )
+    is_plan = prompt.plan_preview is not None or request.tool_name == "ExitPlanMode"
     parts = [
-        "Approval requested",
+        "Plan review" if is_plan else "Approval requested",
         f"Session: {prompt.session_title}",
         f"Workspace: {prompt.workspace}",
-        f"Tool: {request.tool_name}",
-        f"Action: {request.action}",
     ]
+    if not is_plan:
+        parts.append(f"Tool: {request.tool_name}")
+    if request.action and request.action != "Approval required":
+        parts.append(f"Action: {request.action}")
     if prompt.plan_preview is not None:
         parts.extend(("", "Plan:", prompt.plan_preview))
-    elif summary:
-        parts.extend(("", summary))
+    elif request.input_display is not None:
+        preview = _format_approval_input(request.input_display)
+        if preview:
+            parts.extend(("", preview))
     return _truncate("\n".join(parts))
+
+
+def _format_approval_input(value: object) -> str:
+    if isinstance(value, dict):
+        command = _first_str(value, "command", "cmd")
+        if command is not None:
+            return f"Command:\n{command}"
+        path = _first_str(value, "path", "file_path", "target_path", "filename")
+        before = _first_str(value, "before", "old_string", "old_text")
+        after = _first_str(value, "after", "new_string", "new_text")
+        if before is not None and after is not None:
+            label = path or "content"
+            diff_text = "\n".join(
+                unified_diff(
+                    before.splitlines(),
+                    after.splitlines(),
+                    fromfile=label,
+                    tofile=label,
+                    lineterm="",
+                )
+            )
+            header = f"Diff ({path}):" if path else "Diff:"
+            return f"{header}\n{diff_text}"
+        diff = _first_str(value, "diff", "patch")
+        if diff is not None:
+            header = f"Diff ({path}):" if path else "Diff:"
+            return f"{header}\n{diff}"
+        content = _first_str(
+            value, "content", "file_content", "new_content", "text"
+        )
+        if content is not None:
+            header = f"File write ({path}):" if path else "Content:"
+            return f"{header}\n{content}"
+        if path is not None:
+            return f"Path: {path}"
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False, indent=2, default=str)
+
+
+def _first_str(value: dict[str, Any], *keys: str) -> str | None:
+    for key in keys:
+        candidate = value.get(key)
+        if isinstance(candidate, str):
+            return candidate
+    return None
 
 
 def _question_text(wizard: _QuestionWizard) -> str:

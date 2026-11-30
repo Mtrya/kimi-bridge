@@ -110,7 +110,8 @@ async def test_goal_and_task_notices_survive_switch_without_changing_binding(
                 heading, body, action = text.split("\n\n")
                 assert "Control session" in heading
                 assert heading.startswith("**") and heading.endswith("**")
-                assert "/switch session-control" in action
+                assert action == "`/switch Control session`"
+                assert "session-control" not in text
             else:
                 body = text
                 assert "Control session" not in text and "session-control" not in text
@@ -942,3 +943,53 @@ async def test_native_side_question_recovers_terminal_page_without_resubmitting(
         if request[0] == "POST" and request[1].endswith("/prompts")
     ]
     assert len(prompts) == 1
+
+
+@pytest.mark.parametrize(
+    ("title", "expected_heading", "expected_switch"),
+    [
+        ("pondera ablation", "**pondera ablation**", "`/switch pondera ablation`"),
+        ("a" * 60, f"**{'a' * 60}**", "`/switch session_long_1`"),
+        ("2026", "**2026**", "`/switch session_long_1`"),
+        ("has `backtick`", "**has `backtick`**", "`/switch session_long_1`"),
+        ("", "**Untitled**", "`/switch session_long_1`"),
+        (None, "**Untitled**", "`/switch session_long_1`"),
+    ],
+)
+def test_observation_notice_prefers_short_title_and_falls_back_to_session_id(
+    title: str | None, expected_heading: str, expected_switch: str
+) -> None:
+    from kimi_bridge.router.formatting import _format_observation_notice
+
+    rendered = _format_observation_notice(
+        title, "session_long_1", "✓ **Completed** · bash\nWatch job"
+    )
+    heading, _body, action = rendered.split("\n\n")
+    assert heading == expected_heading
+    assert action == expected_switch
+
+
+async def test_off_session_interaction_retire_uses_friendly_switch_command(
+    tmp_path: Path,
+) -> None:
+    client = FakeKimiClient()
+    client.sessions = [
+        {**_control_session(busy=True), "title": "pondera ablation"},
+        {**_control_session(), "id": "other", "title": "Other"},
+    ]
+    client.approvals["session-control"] = [
+        replace(_approval(), session_id="session-control")
+    ]
+    router, _ = _router(tmp_path, client)
+    adapter = FakeAdapter()
+    try:
+        await router.handle_inbound(adapter, _message("/status"))
+        await _wait_for(lambda: len(adapter.interactions) == 1)
+        await router.handle_inbound(adapter, _message("/switch other"))
+        await _wait_for(lambda: len(adapter.outcomes) == 1)
+    finally:
+        await router.close()
+
+    detail = adapter.outcomes[0][1].detail
+    assert "/switch pondera ablation" in detail
+    assert "session-control" not in detail
