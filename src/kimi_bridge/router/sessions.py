@@ -259,11 +259,11 @@ class _SessionMixin(_ObservationMixin):
         Not truncated here: callers must see every match to tell a
         unique title from an ambiguous one before applying display caps.
         """
-        needle = title.casefold()
+        needle = " ".join(title.split()).casefold()
         matches = [
             session
             for session in await self._list_all_sessions()
-            if str(session.get("title") or "").casefold() == needle
+            if " ".join(str(session.get("title") or "").split()).casefold() == needle
         ]
         matches.sort(key=_session_recency_key, reverse=True)
         return matches
@@ -724,17 +724,19 @@ class _SessionMixin(_ObservationMixin):
                     else:
                         self._dispatch_compaction_event(active.session_id, payload.get("type", ""), payload)
         except asyncio.CancelledError:
-            failure = KimiServerError("kimi event stream stopped")
+            failure = KimiServerOperationError("The event stream stopped.")
             raise
-        except Exception as exc:
-            failure = KimiServerError(f"kimi event stream failed: {exc}")
+        except Exception:
+            failure = KimiServerOperationError(
+                "The event stream was interrupted. Check /history."
+            )
             raise
         else:
-            failure = KimiServerError("kimi event stream ended")
+            failure = KimiServerOperationError("The event stream ended.")
         finally:
             await stream.aclose()
             if failure is None:
-                failure = KimiServerError("kimi event stream stopped")
+                failure = KimiServerOperationError("The event stream stopped.")
             if not active.preserve_compaction_waiter:
                 self._fail_compaction_waiter(active.session_id, failure)
 

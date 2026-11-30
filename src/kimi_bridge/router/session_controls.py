@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..kimi_server import PromptDelivery, PromptOutcome
 from ..platforms.base import ActorRef, ConversationRef, PlatformAdapter
-from .formatting import _format_prompt_queue
+from .formatting import _format_prompt_queue, _one_line, _session_label, _truncate
 
 
 class _SessionControlsMixin:
@@ -26,7 +26,10 @@ class _SessionControlsMixin:
             await self._send_chunked(adapter, conversation, _format_prompt_queue(queue))
             self._queue_choices[choice_key] = (
                 binding.session_id,
-                tuple(prompt.id for prompt in queue.waiting),
+                tuple(
+                    (prompt.id, _truncate(_one_line(prompt.text), 80))
+                    for prompt in queue.waiting
+                ),
             )
             return
         verb, _, remainder = argument.partition(" ")
@@ -40,6 +43,7 @@ class _SessionControlsMixin:
                     adapter, conversation, f"Usage: /queue {verb} <n|id>"
                 )
                 return
+            prompt_label: str | None = None
             if selected.isdecimal() and not explicit:
                 choices = self._queue_choices.get(choice_key)
                 if (
@@ -54,19 +58,30 @@ class _SessionControlsMixin:
                         "Queue number unavailable. Run /queue again.",
                     )
                     return
-                selected = choices[1][int(selected) - 1]
+                selected, prompt_label = choices[1][int(selected) - 1]
             if verb == "cancel":
                 cancelled = await self._client.cancel_prompt(
                     binding.session_id, selected
                 )
-                text = (
-                    f"Cancelled prompt {selected}"
-                    if cancelled
-                    else f"Prompt {selected} already ended."
-                )
+                if cancelled:
+                    text = (
+                        f"Cancelled queued prompt: {prompt_label}"
+                        if prompt_label
+                        else "Cancelled prompt."
+                    )
+                else:
+                    text = (
+                        f"Queued prompt already ended: {prompt_label}"
+                        if prompt_label
+                        else "Prompt already ended."
+                    )
             else:
                 await self._client.steer_prompt(binding.session_id, selected)
-                text = f"Steered prompt {selected}"
+                text = (
+                    f"Steered queued prompt: {prompt_label}"
+                    if prompt_label
+                    else "Steered prompt."
+                )
             await self._send_chunked(adapter, conversation, text)
             return
         message = remainder.strip() if verb == "--" else argument
@@ -87,7 +102,7 @@ class _SessionControlsMixin:
         )
         if result.outcome == PromptOutcome.SUBMITTED:
             await self._send_chunked(
-                adapter, conversation, f"Submitted prompt {result.prompt_id}"
+                adapter, conversation, "Prompt submitted."
             )
 
     async def _handle_swarm(
@@ -138,7 +153,7 @@ class _SessionControlsMixin:
         await self._send_chunked(
             adapter,
             conversation,
-            f"Forked to {session_id}\nWorkspace: {session['metadata']['cwd']}\n"
+            f"Forked to **{_session_label(session)}**\nWorkspace: {session['metadata']['cwd']}\n"
             "The source can continue running; its in-progress answer is excluded.",
         )
 
@@ -171,7 +186,7 @@ class _SessionControlsMixin:
             conversation_key, session, adapter, conversation, actor
         )
         recap = await self._history_recap(session_id)
-        text = f"Restored and switched to {session_id}"
+        text = f"Restored and switched to **{_session_label(session)}**"
         if recap is not None:
             text += f"\n\n{recap}"
         await self._send_chunked(adapter, conversation, text)

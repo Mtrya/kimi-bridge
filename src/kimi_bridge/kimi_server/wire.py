@@ -43,6 +43,17 @@ from .types import (
 )
 
 
+_QUEUED_ATTACHMENT_TYPES: dict[str, str] = {
+    "image": "image",
+    "image_url": "image",
+    "video": "video",
+    "video_url": "video",
+    "audio": "audio",
+    "input_audio": "audio",
+    "file": "file",
+}
+
+
 def _queued_prompt_from_wire(value: dict[str, Any]) -> QueuedPrompt:
     status = value["status"]
     if status not in {"running", "queued", "blocked", "failed"}:
@@ -52,7 +63,11 @@ def _queued_prompt_from_wire(value: dict[str, Any]) -> QueuedPrompt:
         if part["type"] == "text":
             parts.append(part["text"])
         else:
-            parts.append(f"[attachment: {part.get('name') or part['type']}]")
+            part_type = str(part["type"])
+            label = part.get("name") or _QUEUED_ATTACHMENT_TYPES.get(
+                part_type, part_type.replace("_", " ")
+            )
+            parts.append(f"[attachment: {label}]")
     return QueuedPrompt(str(value["prompt_id"]), status, "\n".join(parts))
 
 

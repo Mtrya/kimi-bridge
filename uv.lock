@@ -316,7 +316,7 @@ wheels = [
 
 [[package]]
 name = "httpx"
-version = "0.28.1"
+version = "0.29.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -324,9 +324,9 @@ dependencies = [
     { name = "httpcore" },
     { name = "idna" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b1/df/48c586a5fe32a0f01324ee087459e112ebb7224f646c0b5023f5e79e9956/httpx-0.28.1.tar.gz", hash = "sha256:75e98c5f16b0f35b567856f597f06ff2270a374470a5c2392242528e3e3e42fc", size = 141406, upload-time = "2024-12-06T15:37:23.222Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9a/d5/b4d2c4d397b7c0222635cd069098f232fb5cba31f6749e77b339e263b52c/httpx-0.29.0.tar.gz", hash = "sha256:700928ee6c1f4213795e67c47eba8f8553639069fea89199f71d654e38edc593", size = 141642, upload-time = "2026-11-26T15:58:37.028Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2a/39/e50c7c3a983047577ee07d2a9e53faf5a69493943ec3f6a384bdc792deb2/httpx-0.28.1-py3-none-any.whl", hash = "sha256:d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad", size = 73517, upload-time = "2024-12-06T15:37:21.509Z" },
+    { url = "https://files.pythonhosted.org/packages/82/c6/dddba524648da23345e446e6413530474e19e44122dba752d34ae7c4ae57/httpx-0.29.0-py3-none-any.whl", hash = "sha256:6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1", size = 73532, upload-time = "2026-11-26T15:58:35.703Z" },
 ]
 
 [[package]]
@@ -471,7 +471,7 @@ dev = [
 
 [[package]]
 name = "lark-oapi"
-version = "1.8.0"
+version = "1.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -480,9 +480,9 @@ dependencies = [
     { name = "requests-toolbelt" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c0/80/17f0574b0f191f59c59c82ee5c486ef6d2ee3dcb9a0d50a64c188ca6e24d/lark_oapi-1.8.0.tar.gz", hash = "sha256:83b1b68daec37be5d869b1a02200982ef11402e0154aa86bc29154d400f2bcce", size = 2352598, upload-time = "2026-11-16T05:41:17.684Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b8/b8/205a46b93f54d21d5d26d81d7844ce0eaa233d0bae3f0b0121c90d91b723/lark_oapi-1.9.0.tar.gz", hash = "sha256:404e863136383af3151b7e200c921b8db2c8a78096507f94b79e5c383bc5f667", size = 2352656, upload-time = "2026-11-25T03:13:25.203Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/51/6b/20e31de896e030bdde8abd1bf785400278fe5d0c247048ace2ce0b2a9f66/lark_oapi-1.8.0-py3-none-any.whl", hash = "sha256:a83db234a4be7fcead8f4d521bc2d0602eb37a7b64adfe019bd4a75135331cd8", size = 7712459, upload-time = "2026-11-16T05:41:14.993Z" },
+    { url = "https://files.pythonhosted.org/packages/20/23/2f24fc452f20150e436b12d61259f6190c1c5ccb8b1b3ee710267f670f55/lark_oapi-1.9.0-py3-none-any.whl", hash = "sha256:0ca3bc134714a8d96316fdcf9fac9bf909ffd644ca6c1b12ffb4fa633a983da9", size = 7712542, upload-time = "2026-11-25T03:13:20.447Z" },
 ]
 
 [[package]]

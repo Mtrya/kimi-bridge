@@ -423,6 +423,10 @@ def test_approval_card_renders_plan_preview_beyond_generic_limit() -> None:
     assert "**Plan**" in serialized
     assert "**Path**" not in serialized
     assert marker in serialized
+    assert "Plan review" in serialized
+    assert "ExitPlanMode" not in serialized
+    assert "<text_tag color='neutral'>Workspace</text_tag>" in serialized
+    assert ">cwd<" not in serialized
 
 
 async def test_allowlisted_p2p_text_is_normalized_once() -> None:

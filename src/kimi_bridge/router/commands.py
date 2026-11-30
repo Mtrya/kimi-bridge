@@ -26,10 +26,12 @@ from .formatting import (
     HISTORY_RECAP_COUNT,
     _effective_model,
     _find_model,
+    _format_background_outcome,
     _format_goal,
     _format_history,
     _format_mcp_tools,
     _format_models,
+    _format_operation_error_detail,
     _format_secondary_models,
     _format_sessions,
     _format_skills,
@@ -39,7 +41,9 @@ from .formatting import (
     _format_usage,
     _model_effort_choices,
     _model_supports_thinking,
+    _session_label,
     _sort_tasks,
+    _task_summary,
 )
 from .models import _CompactionWaiter
 from .integrations import _IntegrationMixin
@@ -95,10 +99,11 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
             except ValueError as exc:
                 await self._send_chunked(adapter, conversation, str(exc))
                 return
+            title = f"Kimi: {workspace.name or workspace}"
             binding = await self._create_and_bind(
                 conversation_key,
                 workspace,
-                f"Kimi: {workspace.name or workspace}",
+                title,
                 adapter,
                 conversation,
                 actor,
@@ -109,7 +114,7 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
             await self._send_chunked(
                 adapter,
                 conversation,
-                f"Created session {binding.session_id}\nWorkspace: {binding.workspace}" + (f"\nEnvironment: {target.environment_id}\nTarget working directory: {target.cwd}" if target is not None else ""),
+                f"Created session **{title}**\nWorkspace: {binding.workspace}" + (f"\nEnvironment: {target.environment_id}\nTarget working directory: {target.cwd}" if target is not None else ""),
             )
             return
         if command == "/archive":
@@ -125,7 +130,7 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
             await self._send_chunked(
                 adapter,
                 conversation,
-                f"Archived session {binding.session_id}. "
+                "Archived the current session. "
                 "Your next message will start a new session.",
             )
             return
@@ -186,11 +191,11 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
                 await self._send_chunked(
                     adapter,
                     conversation,
-                    f"Could not switch to {session['id']}: {exc}",
+                    f"Could not switch to {_session_label(session)}: {_format_operation_error_detail(exc)}",
                 )
                 return
             recap = await self._history_recap(binding.session_id)
-            confirmation = f"Switched to {binding.session_id}"
+            confirmation = f"Switched to **{_session_label(session)}**"
             if recap is not None:
                 confirmation += f"\n\n{recap}"
             await self._send_chunked(adapter, conversation, confirmation)
@@ -388,7 +393,7 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
             await self._send_chunked(
                 adapter,
                 conversation,
-                f"Reloaded session {binding.session_id} with the latest Kimi Code configuration.",
+                "Reloaded the current session with the latest Kimi Code configuration.",
             )
             return
 
@@ -736,13 +741,14 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
             )
             self._task_choices[choice_key] = (
                 binding.session_id,
-                tuple(task.id for task in tasks),
+                tuple((task.id, _task_summary(task)) for task in tasks),
             )
             return
         parts = argument.split()
         explicit_id = len(parts) == 3 and parts[1] == "id"
         if (len(parts) == 2 or explicit_id) and parts[0] in {"show", "cancel", "background"}:
             task_id = parts[-1]
+            task_label: str | None = None
             if not explicit_id and task_id.isdecimal():
                 choices = self._task_choices.get((conversation_key, conversation))
                 if (
@@ -757,7 +763,7 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
                         "Task number unavailable. Run /tasks to list tasks in this session.",
                     )
                     return
-                task_id = choices[1][int(task_id) - 1]
+                task_id, task_label = choices[1][int(task_id) - 1]
             if parts[0] == "show":
                 task = await self._client.get_task(
                     binding.session_id,
@@ -767,12 +773,21 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
                 await self._send_chunked(adapter, conversation, _format_task_detail(task))
             elif parts[0] == "background":
                 outcome = await self._client.background_task(binding.session_id, task_id)
-                await self._send_chunked(adapter, conversation, f"Task {task_id}: {outcome.replace('_', ' ')}")
+                outcome_text = _format_background_outcome(outcome)
+                reply = (
+                    f"Task {outcome_text}: {task_label}"
+                    if task_label
+                    else f"Task {outcome_text}."
+                )
+                await self._send_chunked(adapter, conversation, reply)
             else:
                 await self._client.cancel_task(binding.session_id, task_id)
-                await self._send_chunked(
-                    adapter, conversation, f"Cancelled task {task_id}"
+                reply = (
+                    f"Cancelled task: {task_label}"
+                    if task_label
+                    else "Cancelled task."
                 )
+                await self._send_chunked(adapter, conversation, reply)
             return
         await self._send_chunked(
             adapter,
@@ -922,7 +937,8 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
             else:
                 text = "Compaction failed: Kimi cancelled the compaction."
         except Exception as exc:
-            text = f"Compaction failed: {exc}"
+            LOGGER.error("compaction failed", exc_info=exc)
+            text = f"Compaction failed: {_format_operation_error_detail(exc)}"
         finally:
             if self._compaction_waiters.get(session_id) is waiter:
                 self._compaction_waiters.pop(session_id)

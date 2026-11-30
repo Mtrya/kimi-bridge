@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from collections import Counter
 from collections.abc import Mapping
@@ -24,6 +25,8 @@ from .types import (
     QuotaWindow,
     ToolInfo,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 
 def _plugin(value: dict[str, Any]) -> PluginInfo:
@@ -74,6 +77,13 @@ def _mcp_runtime_server(
     )
 
 
+def _mcp_auth_status(value: Mapping[str, Any], fallback: str) -> str:
+    raw = value.get("auth_status")
+    if raw is None:
+        raw = value.get("authStatus")
+    return fallback if raw is None else str(raw)
+
+
 def _select(
     items: tuple[PluginInfo, ...] | tuple[McpServer, ...], selector: str
 ) -> PluginInfo | McpServer:
@@ -84,7 +94,7 @@ def _select(
         ]
     if len(matches) != 1:
         raise KimiServerOperationError(
-            "Integration name is unknown or ambiguous; use its native ID"
+            "Integration name is unknown or ambiguous; check /plugins or /mcp servers."
         )
     return matches[0]
 
@@ -112,12 +122,16 @@ class IntegrationOperations:
             return await self._request_operation(operation, **kwargs)
         except KimiServerAPIError as exc:
             # Native integration errors can include token-bearing configuration.
+            LOGGER.warning("integration %s failed (code=%s)", operation, exc.code)
             raise KimiServerOperationError(
-                f"Native integration request failed (code {exc.code}). Inspect diagnostics in Kimi."
+                "Integration request failed. Inspect diagnostics in Kimi."
             ) from None
-        except KimiServerTransportError:
+        except KimiServerTransportError as exc:
+            LOGGER.warning(
+                "integration %s failed (%s)", operation, type(exc).__name__
+            )
             raise KimiServerOperationError(
-                "Native integration request could not be read."
+                "Integration request could not be completed."
             ) from None
 
     async def _integration_tools(self, session_id: str) -> tuple[ToolInfo, ...]:
@@ -209,9 +223,7 @@ class IntegrationOperations:
             tuple(
                 (
                     server.name,
-                    value.get(
-                        "auth_status", value.get("authStatus", server.status)
-                    ),
+                    _mcp_auth_status(value, server.status),
                 )
                 for server, value in zip(servers, runtime)
             ),
