@@ -93,6 +93,7 @@ class _PendingInteraction:
     actor: ActorRef
     message: MessageRef
     request: ApprovalRequest | QuestionRequest
+    session_title: str | None = None
     timeout_task: asyncio.Task[None] | None = None
     completion: InteractionOutcome | None = None
 

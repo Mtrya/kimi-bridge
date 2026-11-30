@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 
 from ..kimi_server import FileAccessError, FileContext, RecordedTurn, WorkspaceFile
 from ..platforms.base import ConversationRef, OutboundFile, PlatformAdapter
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 _TEXT_PREVIEW_EXTENSIONS = frozenset({
@@ -198,9 +202,12 @@ class _WorkspaceMixin:
                         conversation,
                         OutboundFile(download.name, download.data, download.media_type),
                     )
-                except Exception as exc:
+                except Exception:
+                    LOGGER.exception("file send failed")
                     await self._send_chunked(
-                        adapter, conversation, f"File send failed: {exc}"
+                        adapter,
+                        conversation,
+                        "Could not send the file. Check the bridge logs for details.",
                     )
             return
         if verb == "search" and not rest.strip():

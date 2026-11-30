@@ -34,7 +34,7 @@ from ..kimi_server import (
     PlanDocument,
 )
 from ..platforms.base import InboundInteraction, OutboundFile, PlatformAdapter
-from .formatting import _conversation_key
+from .formatting import _conversation_key, _switch_back_detail
 from .models import _ActiveStream, _PendingInteraction
 
 
@@ -103,7 +103,10 @@ class _InteractionMixin:
                 return
             binding = self._state.bindings.get(pending.conversation_key)
             if binding is None or binding.session_id != pending.session_id:
-                await adapter.send_final_text(action.conversation, f"Switch back to session {pending.session_id} to answer.")
+                await adapter.send_final_text(
+                    action.conversation,
+                    _switch_back_detail(pending.session_title, pending.session_id),
+                )
                 return
             if (
                 _conversation_key(action) != pending.conversation_key
@@ -186,9 +189,15 @@ class _InteractionMixin:
                 pending.timeout_task.cancel()
                 await asyncio.gather(pending.timeout_task, return_exceptions=True)
             try:
-                await pending.adapter.finish_interaction(pending.message, InteractionOutcome(
-                    state="stale", detail=f"Switch back to session {active.session_id} to answer."
-                ))
+                await pending.adapter.finish_interaction(
+                    pending.message,
+                    InteractionOutcome(
+                        state="stale",
+                        detail=_switch_back_detail(
+                            pending.session_title, active.session_id
+                        ),
+                    ),
+                )
             except Exception:
                 LOGGER.exception("failed to retire off-session controls")
             if pending.request_id not in active.switch_notices:
@@ -313,7 +322,7 @@ class _InteractionMixin:
             await self._present_next_interaction(active)
         except KimiServerProtocolError:
             raise
-        except Exception as exc:
+        except Exception:
             LOGGER.exception("interaction delivery failed; retrying")
             task = active.interaction_retry_task
             if task is None or task.done():
@@ -327,7 +336,7 @@ class _InteractionMixin:
                 try:
                     await active.adapter.send_final_text(
                         active.conversation,
-                        f"Interaction delivery failed; retrying: {exc}",
+                        "Could not deliver the prompt to chat; retrying.",
                     )
                 except Exception:
                     LOGGER.exception("failed to report interaction delivery failure")
@@ -395,6 +404,13 @@ class _InteractionMixin:
 
             interaction_id = uuid.uuid4().hex
             session = await self._client.get_session(active.session_id)
+            raw_title = session.get("title")
+            pending_title = (
+                raw_title
+                if isinstance(raw_title, str) and raw_title.strip()
+                else None
+            )
+            prompt_title = pending_title or "Untitled"
             if kind == "approval":
                 assert isinstance(request, ApprovalRequest)
                 document = await self._client.get_plan_document(request)
@@ -402,7 +418,7 @@ class _InteractionMixin:
                 prompt = ApprovalPrompt(
                     interaction_id=interaction_id,
                     request=request,
-                    session_title=str(session.get("title") or "Untitled"),
+                    session_title=prompt_title,
                     workspace=str(session["metadata"]["cwd"]),
                     plan_preview=plan.text if plan is not None else None,
                 )
@@ -425,7 +441,7 @@ class _InteractionMixin:
                 prompt = QuestionPrompt(
                     interaction_id=interaction_id,
                     request=request,
-                    session_title=str(session.get("title") or "Untitled"),
+                    session_title=prompt_title,
                     workspace=str(session["metadata"]["cwd"]),
                 )
             message = await active.adapter.present_interaction(
@@ -442,6 +458,7 @@ class _InteractionMixin:
                 actor=active.actor,
                 message=message,
                 request=request,
+                session_title=pending_title,
             )
             self._pending[active.conversation_key] = pending
             pending.timeout_task = asyncio.create_task(

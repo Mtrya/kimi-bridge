@@ -317,13 +317,21 @@ async def test_agent_commands_scope_choices_and_todos_without_submitting(
     adapter = FakeAdapter()
     try:
         await router.handle_inbound(adapter, _message("/agents"))
+        agents_list = adapter.sent[-1][2]
+        assert "Main agent" in agents_list and "Inspect" in agents_list
+        assert "child" not in agents_list
         await router.handle_inbound(adapter, _message("/agents show 2"))
-        assert "child" in adapter.sent[-1][2] and "Inspect" in adapter.sent[-1][2]
+        assert "Agent ID: `child`" in adapter.sent[-1][2] and "Inspect" in adapter.sent[-1][2]
         await router.handle_inbound(adapter, _message("/todos"))
         assert "Main" in adapter.sent[-1][2] and "Read" not in adapter.sent[-1][2]
+        assert "Agent main" not in adapter.sent[-1][2]
         await router.handle_inbound(adapter, _message("/todos all"))
         assert all(marker in adapter.sent[-1][2] for marker in ("1/3", "✓", "→", "○"))
+        assert "Main agent" in adapter.sent[-1][2] and "Inspect" in adapter.sent[-1][2]
+        assert "child" not in adapter.sent[-1][2]
         await router.handle_inbound(adapter, _message("/agents background 2"))
+        assert "moved to background" in adapter.sent[-1][2]
+        assert "Inspect" in adapter.sent[-1][2] and "child" not in adapter.sent[-1][2]
         await router.handle_inbound(adapter, _message("/new"))
         await router.handle_inbound(adapter, _message("/agents background 2"))
     finally:

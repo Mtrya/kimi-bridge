@@ -440,7 +440,9 @@ async def test_effective_inspection_times_out_when_subscription_response_stalls(
             await asyncio.wait_for(client.inspect_session("session-1"), timeout=1)
 
 
-async def test_creation_failure_reports_native_session_identity(tmp_path: Path):
+async def test_creation_failure_logs_session_id_and_raises_clean_error(
+    tmp_path: Path, caplog
+):
     from kimi_bridge.kimi_server import KimiServerOperationError
 
     http = FakeHttpClient(
@@ -454,5 +456,7 @@ async def test_creation_failure_reports_native_session_identity(tmp_path: Path):
     ) as client:
         with pytest.raises(KimiServerOperationError) as error:
             await client.create_session(str(tmp_path), model="kimi-code/k3")
-    assert "created-session" in str(error.value)
+    assert "created-session" not in str(error.value)
+    assert "settings could not be applied" in str(error.value)
+    assert "created-session" in caplog.text
     assert len(http.requests) == 2

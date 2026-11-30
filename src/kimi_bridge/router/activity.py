@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from ..kimi_server import TodoItem
 from ..platforms.base import ConversationRef, PlatformAdapter
-from .formatting import _one_line, _truncate
+from .formatting import (
+    _agent_label,
+    _format_background_outcome,
+    _inline_code,
+    _one_line,
+    _truncate,
+)
 
 
 class _ActivityMixin:
@@ -20,22 +26,25 @@ class _ActivityMixin:
             return
         activity = await self._client.inspect_activity(binding.session_id)
         choice_key = (conversation_key, conversation)
+        labels = {agent.id: _agent_label(agent) for agent in activity.agents}
         if not argument:
             self._agent_choices.pop(choice_key, None)
             blocks = [f"**Agents · {len(activity.agents)}**"]
             for number, agent in enumerate(activity.agents, 1):
-                lines = [f"{number}. **{agent.id}** · {agent.status}"]
+                label = labels[agent.id]
+                lines = [f"{number}. **{label}** · {agent.status}"]
                 if agent.model:
                     lines.append(f"Model: {agent.model}")
                 if agent.parent_id:
-                    lines.append(f"Parent: {agent.parent_id}")
-                if agent.assignment:
+                    parent = labels.get(agent.parent_id, "Subagent")
+                    lines.append(f"Parent: {parent}")
+                if agent.assignment and _one_line(agent.assignment) != label:
                     lines.append(_truncate(_one_line(agent.assignment), 180))
                 blocks.append("\n".join(lines))
             await self._send_chunked(adapter, conversation, "\n\n".join(blocks))
             self._agent_choices[choice_key] = (
                 binding.session_id,
-                tuple(agent.id for agent in activity.agents),
+                tuple((agent.id, labels[agent.id]) for agent in activity.agents),
             )
             return
         verb, _, identifier = argument.partition(" ")
@@ -47,6 +56,7 @@ class _ActivityMixin:
                 adapter, conversation, "Usage: /agents [show|background <n|id>]"
             )
             return
+        agent_label: str | None = None
         if identifier.isdecimal() and not explicit:
             choices = self._agent_choices.get(choice_key)
             if (
@@ -61,16 +71,19 @@ class _ActivityMixin:
                     "Agent number unavailable. Run /agents again.",
                 )
                 return
-            identifier = choices[1][int(identifier) - 1]
+            identifier, agent_label = choices[1][int(identifier) - 1]
         if verb == "background":
             outcome = await self._client.background_agent(
                 binding.session_id, identifier
             )
-            await self._send_chunked(
-                adapter,
-                conversation,
-                f"Agent {identifier}: {outcome.replace('_', ' ')}",
+            outcome_text = _format_background_outcome(outcome)
+            resolved_label = agent_label or labels.get(identifier)
+            reply = (
+                f"Agent {outcome_text}: {resolved_label}"
+                if resolved_label
+                else f"Agent {outcome_text}."
             )
+            await self._send_chunked(adapter, conversation, reply)
             return
         agent = next(
             (agent for agent in activity.agents if agent.id == identifier), None
@@ -81,17 +94,19 @@ class _ActivityMixin:
             )
             return
         lines = [
-            f"**Agent {agent.id}** · {agent.status}",
+            f"**{labels[agent.id]}** · {agent.status}",
             f"Model: {agent.model or 'unavailable'}",
         ]
         if agent.parent_id:
-            lines.append(f"Parent: {agent.parent_id}")
+            parent = labels.get(agent.parent_id, agent.parent_id)
+            lines.append(f"Parent: {parent}")
         if agent.assignment:
             lines.extend(("", "**Assignment**", agent.assignment))
         if agent.task:
             lines.append(
-                f"Task: {agent.task.id} · {'background' if agent.task.detached else 'foreground'}"
+                f"Task: {'background' if agent.task.detached else 'foreground'} ({_inline_code(agent.task.id)})"
             )
+        lines.append(f"Agent ID: {_inline_code(agent.id)}")
         lines.extend(("", *_todo_lines(agent.todos)))
         await self._send_chunked(adapter, conversation, "\n".join(lines))
 
@@ -109,11 +124,17 @@ class _ActivityMixin:
         if binding is None:
             return
         activity = await self._client.inspect_activity(binding.session_id)
-        blocks = [
-            f"**Agent {agent.id}**\n" + "\n".join(_todo_lines(agent.todos))
-            for agent in activity.agents
-            if argument == "all" or agent.id == "main"
-        ]
+        if argument == "all":
+            blocks = [
+                f"**{_agent_label(agent)}**\n" + "\n".join(_todo_lines(agent.todos))
+                for agent in activity.agents
+            ]
+        else:
+            blocks = [
+                "\n".join(_todo_lines(agent.todos))
+                for agent in activity.agents
+                if agent.id == "main"
+            ]
         await self._send_chunked(
             adapter, conversation, "\n\n".join(blocks) or "No live agent todos."
         )
