@@ -100,13 +100,27 @@ class WorkspaceOperations:
 
     async def get_inbox_workspace(self, session_id: str) -> Path | None:
         """Return a shared working directory or use native file uploads."""
-        context = await self.get_file_context(session_id)
+        try:
+            context = await self.get_file_context(session_id)
+        except KimiServerOperationError:
+            return None
         cwd = Path(context.cwd)
-        if not (await self.get_config()).get("environments"):
-            return cwd
+        return cwd if await self._shares_workspace(session_id, cwd) else None
 
+    async def _session_input(
+        self, session_id: str, context: FileContext, argument: str
+    ) -> str:
+        if not argument.startswith(("~", "～")):
+            return argument
+        if (await self.get_config()).get("environments") and not await self._shares_workspace(
+            session_id, Path(context.cwd)
+        ):
+            return argument
+        return _local_input(context, argument)
+
+    async def _shares_workspace(self, session_id: str, cwd: Path) -> bool:
         # A restored remote session advertises the host cwd. Verify that a
-        # relative session read sees the same directory before saving user data.
+        # relative session read sees the same directory before using host paths.
         try:
             with TemporaryDirectory(dir=cwd, prefix=".kimi-bridge-") as folder:
                 marker = Path(folder) / "check.txt"
@@ -115,9 +129,9 @@ class WorkspaceOperations:
                 preview = await self._preview_file(
                     session_id, marker.relative_to(cwd).as_posix()
                 )
-                return cwd if preview.text == nonce else None
-        except (OSError, KimiServerAPIError, FileAccessError):
-            return None
+                return preview.text == nonce
+        except (OSError, KimiServerOperationError):
+            return False
 
     async def change_workspace(
         self, session_id: str, action: str, path: str
@@ -167,7 +181,7 @@ class WorkspaceOperations:
         self, session_id: str, directory: str = ".", *, query: str | None = None
     ) -> FileListing:
         context = await self.get_file_context(session_id)
-        directory = _local_input(context, directory)
+        directory = await self._session_input(session_id, context, directory)
         body = (
             {"query": query, "limit": 50}
             if query is not None
@@ -197,7 +211,8 @@ class WorkspaceOperations:
 
     async def preview_workspace_file(self, session_id: str, path: str) -> FilePreview:
         context = await self.get_file_context(session_id)
-        return await self._preview_file(session_id, _local_input(context, path))
+        path = await self._session_input(session_id, context, path)
+        return await self._preview_file(session_id, path)
 
     async def _preview_file(self, session_id: str, path: str) -> FilePreview:
         data = await self._file_request(
@@ -222,7 +237,7 @@ class WorkspaceOperations:
 
     async def download_workspace_file(self, session_id: str, path: str) -> FileDownload:
         context = await self.get_file_context(session_id)
-        path = _local_input(context, path)
+        path = await self._session_input(session_id, context, path)
         response = await self._file_request(
             "download_file",
             path_parameters={"session_id": session_id, "path": path},

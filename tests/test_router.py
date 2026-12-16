@@ -3831,6 +3831,7 @@ async def test_new_rejects_retired_options_even_if_a_directory_matches(
 ) -> None:
     client = FakeKimiClient()
     adapter = FakeAdapter()
+    (tmp_path / "project").mkdir()
     project = tmp_path / f"project {flag}"
     project.mkdir()
     router = ChatRouter(
@@ -3847,12 +3848,13 @@ async def test_new_rejects_retired_options_even_if_a_directory_matches(
     assert not client.prompts
 
 
+@pytest.mark.parametrize("quoted", [True, False])
 async def test_new_command_uses_requested_workspace_without_forwarding(
-    tmp_path: Path,
+    tmp_path: Path, quoted: bool,
 ) -> None:
     client = FakeKimiClient()
     adapter = FakeAdapter()
-    project = tmp_path / "project"
+    project = tmp_path / ("project --env literal" if quoted else "project")
     project.mkdir()
     store = StateStore(tmp_path / "state.json")
     router = ChatRouter(
@@ -3862,7 +3864,8 @@ async def test_new_command_uses_requested_workspace_without_forwarding(
         model="kimi-code/k3",
     )
     try:
-        await router.handle_inbound(adapter, _message(f"/new {project}"))
+        argument = f'"{project}"' if quoted else str(project)
+        await router.handle_inbound(adapter, _message(f"/new {argument}"))
     finally:
         await router.close()
 

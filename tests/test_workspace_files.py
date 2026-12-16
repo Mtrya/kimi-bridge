@@ -158,6 +158,22 @@ async def test_inbox_requires_shared_session_directory(tmp_path: Path, remote: b
     assert not list(target.iterdir())
 
 
+async def test_remote_preview_preserves_tilde_for_native_resolution(tmp_path: Path):
+    host = tmp_path / "host"
+    host.mkdir()
+    target = tmp_path / "target"
+    target.mkdir()
+    server = FileServer(target)
+    server.primary = host
+    server.remote = True
+    async with KimiServerClient(
+        "http://127.0.0.1:43123", "token", http_client=server
+    ) as client:
+        with pytest.raises(FileAccessError):
+            await client.preview_workspace_file("session-1", "~/note.txt")
+    assert server.requests[-1][2]["json"]["path"] == "~/note.txt"
+
+
 class FileClient(FakeKimiClient):
     def __init__(self, cwd: Path):
         super().__init__()

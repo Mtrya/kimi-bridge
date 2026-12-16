@@ -63,7 +63,7 @@ For more detailed installation steps, platform-side setup, or customization, see
 - Edit-in-place streaming replies with router-side chunking; a separate thinking stream, interactive approvals, and questions where the platform supports them.
 - Native prompt queues, goal editing, busy model/effort changes, swarm controls, and agent/todo inspection; background work can report outcomes after you switch sessions.
 - Read-only side questions through `/btw`, with answers separate from the main turn.
-- Shared workspace folders, file browsing/search/preview/delivery, recorded changes and diffs, and selection of Kimi-configured execution environments.
+- Shared workspace folders, file browsing/search/preview/delivery, and recorded changes and diffs.
 - Inbound images, videos, files, and transcribed voice; plugin/MCP inspection, MCP restart requests, and available managed-account quota.
 - Private-chat allowlists, loopback-only Kimi server supervision, and a local `doctor` diagnostic.
 

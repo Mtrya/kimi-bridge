@@ -270,7 +270,13 @@ class _SessionMixin(_ObservationMixin):
         return matches
 
     async def _resolve_new_workspace(self, argument: str) -> Path:
-        if re.search(r"(?:^|\s)--(?:env|cwd)(?:=|\s|$)", argument):
+        if (
+            argument[:1] in {"'", '"'}
+            and argument.endswith(argument[0])
+            and argument.count(argument[0]) == 2
+        ):
+            argument = argument[1:-1]
+        elif re.search(r"(?:^|\s)--(?:env|cwd)(?:=|\s|$)", argument):
             raise ValueError("Usage: /new [workspace]")
         if not argument:
             self._default_workspace.mkdir(parents=True, exist_ok=True)

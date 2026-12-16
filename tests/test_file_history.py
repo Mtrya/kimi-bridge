@@ -614,6 +614,7 @@ async def test_local_recorded_diff_expands_home_paths(tmp_path, monkeypatch, pre
             ),
             _envelope({"workspace_id": "workspace-fixture", "cwd": str(tmp_path)}),
             _envelope({"items": [server.workspace]}),
+            _envelope({}),
             _envelope({"content": {"content": "before\n"}}),
             _envelope({"content": {"content": "after\n"}}),
         ]
