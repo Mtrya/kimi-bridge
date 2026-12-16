@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
+import secrets
 from pathlib import Path, PureWindowsPath
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from ..interactions import ApprovalRequest
 
 from .types import (
-    EnvironmentInfo,
     PlanDocument,
     FileContext,
     FileDownload,
@@ -38,15 +39,6 @@ class WorkspaceOperations:
             if exc.code == 41304:
                 raise FileAccessError("path_rejected") from exc
             raise
-
-    async def list_environments(self, session_id: str) -> tuple[EnvironmentInfo, ...]:
-        data = await self._request_operation(
-            "session_environments", path_parameters={"session_id": session_id}
-        )
-        return tuple(
-            EnvironmentInfo(value["environment_id"], value["type"], value["status"])
-            for value in data["environments"]
-        )
 
     async def get_plan_document(self, request: ApprovalRequest) -> PlanDocument | None:
         if request.tool_name != "ExitPlanMode" or request.tool_call_id is None:
@@ -81,15 +73,12 @@ class WorkspaceOperations:
 
     async def get_file_context(self, session_id: str) -> FileContext:
         session = await self.get_session(session_id)
-        binding = await self._request_operation(
-            "session_environment", path_parameters={"session_id": session_id}
-        )
         workspaces = await self._request_operation("list_workspaces")
         info = next(
             (
                 _workspace(value)
                 for value in workspaces["items"]
-                if value["id"] == binding["workspace_id"]
+                if value["id"] == session["workspace_id"]
             ),
             None,
         )
@@ -107,14 +96,28 @@ class WorkspaceOperations:
             raise KimiServerOperationError(
                 "The session workspace is no longer registered"
             )
-        cwd = binding.get("cwd")
-        if binding["environment_id"] != "local" and not cwd:
-            raise KimiServerProtocolError("remote environment binding omitted its working directory")
-        return FileContext(
-            info,
-            cwd or session["metadata"]["cwd"],
-            binding["environment_id"],
-        )
+        return FileContext(info, session["cwd"])
+
+    async def get_inbox_workspace(self, session_id: str) -> Path | None:
+        """Return a shared working directory or use native file uploads."""
+        context = await self.get_file_context(session_id)
+        cwd = Path(context.cwd)
+        if not (await self.get_config()).get("environments"):
+            return cwd
+
+        # A restored remote session advertises the host cwd. Verify that a
+        # relative session read sees the same directory before saving user data.
+        try:
+            with TemporaryDirectory(dir=cwd, prefix=".kimi-bridge-") as folder:
+                marker = Path(folder) / "check.txt"
+                nonce = secrets.token_hex()
+                marker.write_text(nonce, encoding="ascii")
+                preview = await self._preview_file(
+                    session_id, marker.relative_to(cwd).as_posix()
+                )
+                return cwd if preview.text == nonce else None
+        except (OSError, KimiServerAPIError, FileAccessError):
+            return None
 
     async def change_workspace(
         self, session_id: str, action: str, path: str
@@ -130,7 +133,6 @@ class WorkspaceOperations:
                     json_body={"path": path},
                 )
             )
-        # Membership belongs to the bridge host workspace, independently of target cwd.
         requested = Path(path).expanduser()
         requested = (
             requested if requested.is_absolute() else Path(info.primary) / requested
@@ -195,11 +197,14 @@ class WorkspaceOperations:
 
     async def preview_workspace_file(self, session_id: str, path: str) -> FilePreview:
         context = await self.get_file_context(session_id)
+        return await self._preview_file(session_id, _local_input(context, path))
+
+    async def _preview_file(self, session_id: str, path: str) -> FilePreview:
         data = await self._file_request(
             "read_file",
             path_parameters={"session_id": session_id},
             json_body={
-                "path": _local_input(context, path),
+                "path": path,
                 "length": 8192,
                 "encoding": "auto",
                 "allow_external_symlinks": False,
@@ -234,8 +239,6 @@ class WorkspaceOperations:
 
 
 def _local_input(context: FileContext, argument: str) -> str:
-    if context.environment_id != "local":
-        return argument
     requested = Path(argument).expanduser()
     candidate = requested if requested.is_absolute() else Path(context.cwd) / requested
     if (

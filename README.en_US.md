@@ -74,7 +74,7 @@ Chat commands include:
 - sessions: `/new`, `/archive`, `/sessions`, `/switch`, `/fork`, `/restore`, `/status`, `/title`, `/history`, `/usage`, `/compact`, `/undo`;
 - control: `/mode`, `/model`, `/secondary-model`, `/effort`, `/plan`, `/swarm`, `/queue`, `/goal`, `/stop`, `/reload`;
 - activity and tools: `/agents`, `/todos`, `/tasks`, `/btw`, `/skills`, `/plugins`, `/mcp`;
-- workspace and output: `/workspace`, `/files`, `/environments`, `/render-thinking`.
+- workspace and output: `/workspace`, `/files`, `/render-thinking`.
 
 Type `/help` in chat or `/<command> ?` for usage; see the [command reference](docs/COMMANDS.md) for exact syntax and platform limits.
 

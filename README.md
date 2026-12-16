@@ -74,7 +74,7 @@ kimi-bridge
 - 会话：`/new`、`/archive`、`/sessions`、`/switch`、`/fork`、`/restore`、`/status`、`/title`、`/history`、`/compact`、`/undo`；
 - 控制：`/mode`、`/model`、`/secondary-model`、`/effort`、`/plan`、`/swarm`、`/queue`、`/goal`、`/stop`、`/reload`；
 - 智能体与任务：`/agents`、`/todos`、`/tasks`、`/btw`；
-- 工作区与文件：`/workspace`、`/files`、`/environments`；
+- 工作区与文件：`/workspace`、`/files`；
 - 集成与用量：`/skills`、`/plugins`、`/mcp`、`/usage`；
 - 输出：`/render-thinking`。
 

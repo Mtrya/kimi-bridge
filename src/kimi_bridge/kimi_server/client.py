@@ -373,8 +373,6 @@ class KimiServerClient(WorkspaceOperations, FileHistoryOperations, IntegrationOp
         workspace: str,
         *,
         title: str | None = None,
-        environment_id: str | None = None,
-        environment_cwd: str | None = None,
         **profile: Any,
     ) -> str:
         payload: dict[str, Any] = {
@@ -382,10 +380,6 @@ class KimiServerClient(WorkspaceOperations, FileHistoryOperations, IntegrationOp
         }
         if title is not None:
             payload["title"] = title
-        if environment_id is not None:
-            payload["environment_id"] = environment_id
-        if environment_cwd is not None:
-            payload["environment_cwd"] = environment_cwd
         data = await self._request_operation(
             "create_session", json_body=payload
         )

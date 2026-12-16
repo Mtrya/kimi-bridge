@@ -390,7 +390,6 @@ class WorkspaceInfo:
 class FileContext:
     workspace: WorkspaceInfo
     cwd: str
-    environment_id: str = "local"
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,13 +449,6 @@ class FileDiff:
     text: str | None
     unavailable: Literal["unrecorded", "not_recorded", "missing", "binary", "oversize"] | None = None
     truncated: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class EnvironmentInfo:
-    id: str
-    kind: str
-    status: str
 
 
 @dataclass(frozen=True, slots=True)

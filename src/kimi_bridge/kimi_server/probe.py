@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
 from .client import KimiServerClient
@@ -15,7 +16,7 @@ from .contract import (
     evaluate_kimi_semantic_contract,
 )
 from .supervisor import KimiServerSupervisor
-from .contract_validation import _schema_accepts_instance
+from .contract_validation import _dereference_document, _schema_accepts_instance
 from .conversation import ConversationProjection
 from .types import KimiServerAPIError, PromptOutcome
 
@@ -122,6 +123,22 @@ async def probe_kimi_compatibility(
                 "runtime",
                 "an empty session can be created without inference",
                 "KimiServerClient.create_session",
+            )
+        )
+        with TemporaryDirectory(dir=workspace) as folder:
+            marker = Path(folder) / "session.txt"
+            marker.write_text(session_id, encoding="utf-8")
+            preview = await client.preview_workspace_file(
+                session_id, marker.relative_to(workspace).as_posix()
+            )
+            if preview.text != session_id:
+                raise RuntimeError("session could not read its workspace file")
+        runtime_checks.append(
+            _pass(
+                "runtime.behavior.session.workspace",
+                "runtime",
+                "session file preview resolves relative paths in the original workspace",
+                "WorkspaceOperations.preview_workspace_file",
             )
         )
         await client.probe_subscription(session_id)
@@ -263,7 +280,7 @@ async def _probe_native_undo(client: KimiServerClient, session_id: str) -> None:
 
 
 def probe_turns_replay(asyncapi: dict[str, Any]) -> KimiContractCheck:
-    components = asyncapi.get("components")
+    components = _dereference_document(asyncapi).get("components")
     messages = components.get("messages") if isinstance(components, dict) else None
     messages = messages if isinstance(messages, dict) else {}
     base = {

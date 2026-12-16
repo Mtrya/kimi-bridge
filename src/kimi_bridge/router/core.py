@@ -343,9 +343,9 @@ class ChatRouter(_CommandMixin, _InteractionMixin, _SessionMixin, _RenderingMixi
                         InboundFile(video.data, video.name, video.media_type)
                     )
         if inbox_files:
-            context = await self._client.get_file_context(binding.session_id)
-            if context.environment_id == "local":
-                saved_paths = _save_inbound_files(Path(context.cwd), self._inbox_subdir, tuple(inbox_files))
+            workspace = await self._client.get_inbox_workspace(binding.session_id)
+            if workspace is not None:
+                saved_paths = _save_inbound_files(workspace, self._inbox_subdir, tuple(inbox_files))
                 text_parts.extend(f"Attached file saved at: {path}" for path in saved_paths)
             else:
                 prompt_media.extend(PromptMedia("file", item.data, item.name, item.media_type) for item in inbox_files)

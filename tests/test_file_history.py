@@ -16,7 +16,6 @@ from kimi_bridge.kimi_server import (
     WorkspaceInfo,
 )
 from kimi_bridge.platforms.base import InboundFile, InboundImage
-from kimi_bridge.router.workspace import _parse_new_options
 from test_kimi_server import FakeHttpClient, FakeResponse, _envelope
 from test_kimi_server import _profile_payload
 from test_kimi_turns import _turn
@@ -72,10 +71,7 @@ def _plan_response(plan: str, path: str):
 
 def _context_responses(cwd="/target"):
     return [
-        _envelope({"metadata": {"cwd": "/host"}}),
-        _envelope(
-            {"workspace_id": "workspace", "environment_id": "remote", "cwd": cwd}
-        ),
+        _envelope({"workspace_id": "workspace", "cwd": cwd}),
         _envelope(
             {"items": [{"id": "workspace", "root": "/host", "additional_dirs": []}]}
         ),
@@ -210,30 +206,7 @@ async def test_diff_preview_is_bounded():
     assert diff.truncated and len(diff.text) == 8192
 
 
-@pytest.mark.parametrize(
-    "argument,expected",
-    [
-        (r"C:\My Workspace", (r"C:\My Workspace", None, None)),
-        (
-            '"/host with spaces" --env remote --cwd "/target with spaces"',
-            ("/host with spaces", "remote", "/target with spaces"),
-        ),
-        ("--env remote", ("", "remote", None)),
-        ('"/host --env literal" --env remote', ("/host --env literal", "remote", None)),
-        (r"C:\host --env remote --cwd C:\target", (r"C:\host", "remote", r"C:\target")),
-    ],
-)
-def test_new_environment_parser_keeps_path_namespaces(argument, expected):
-    assert _parse_new_options(argument) == expected
-
-
-@pytest.mark.parametrize("argument", ["--env", "--env a --env b", "--cwd /target"])
-def test_new_environment_parser_rejects_missing_or_duplicate_flags(argument):
-    with pytest.raises(ValueError):
-        _parse_new_options(argument)
-
-
-async def test_native_creation_keeps_environment_cwd_out_of_host_path_resolution(
+async def test_native_creation_uses_workspace_and_applies_profile(
     tmp_path: Path,
 ):
     http = FakeHttpClient([_envelope({"id": "created"}), _envelope(_profile_payload())])
@@ -242,47 +215,16 @@ async def test_native_creation_keeps_environment_cwd_out_of_host_path_resolution
     ) as client:
         await client.create_session(
             str(tmp_path),
-            environment_id="remote",
-            environment_cwd="/target path",
             model="kimi-code/k3",
             swarm_mode=False,
         )
     assert http.requests[0][2]["json"] == {
         "metadata": {"cwd": str(tmp_path)},
-        "environment_id": "remote",
-        "environment_cwd": "/target path",
     }
     assert http.requests[1][2]["json"]["agent_config"] == {
         "model": "kimi-code/k3",
         "swarm_mode": False,
     }
-
-
-async def test_remote_binding_without_cwd_fails_instead_of_using_host(tmp_path: Path):
-    http = FakeHttpClient(
-        [
-            _envelope({"metadata": {"cwd": str(tmp_path)}}),
-            _envelope({"workspace_id": "workspace", "environment_id": "remote"}),
-            _envelope(
-                {
-                    "items": [
-                        {
-                            "id": "workspace",
-                            "root": str(tmp_path),
-                            "additional_dirs": [],
-                        }
-                    ]
-                }
-            ),
-        ]
-    )
-    from kimi_bridge.kimi_server import KimiServerProtocolError
-
-    async with KimiServerClient(
-        "http://127.0.0.1:43123", "token", http_client=http
-    ) as client:
-        with pytest.raises(KimiServerProtocolError):
-            await client.get_file_context("session-1")
 
 
 class _WorkspaceListingHttp(FakeHttpClient):
@@ -327,18 +269,11 @@ class _WorkspaceListingHttp(FakeHttpClient):
         return await super().request(method, url, **kwargs)
 
 
-@pytest.mark.parametrize("environment_id,cwd", [("local", None), ("remote", "/target")])
-async def test_hidden_workspace_resolves_native_alias_membership_across_pages(
-    environment_id: str, cwd: str | None,
-):
-    binding = {"workspace_id": "old-id", "environment_id": environment_id}
-    if cwd is not None:
-        binding["cwd"] = cwd
+async def test_hidden_workspace_resolves_native_alias_membership_across_pages():
     alias = {"id": "visible-id", "root": "/primary", "additional_dirs": ["/extra"]}
     http = _WorkspaceListingHttp(
         [
-            _envelope({"metadata": {"cwd": "/original"}, "busy": True}),
-            _envelope(binding),
+            _envelope({"workspace_id": "old-id", "cwd": "/original", "busy": True}),
             _envelope({"items": [
                 {"id": "unrelated", "root": "/original", "additional_dirs": []},
                 alias,
@@ -360,7 +295,7 @@ async def test_hidden_workspace_resolves_native_alias_membership_across_pages(
         context = await client.get_file_context("session-1")
     assert context == FileContext(
         WorkspaceInfo("visible-id", "/primary", ("/extra",)),
-        cwd or "/original", environment_id,
+        "/original",
     )
     membership = http.list_params
     assert [query["workspace_id"] for query in membership] == [
@@ -386,8 +321,7 @@ async def test_hidden_workspace_resolves_native_alias_membership_across_pages(
 async def test_missing_workspace_does_not_guess_from_matching_session_cwd():
     http = _WorkspaceListingHttp(
         [
-            _envelope({"metadata": {"cwd": "/original"}}),
-            _envelope({"workspace_id": "missing", "environment_id": "local"}),
+            _envelope({"workspace_id": "missing", "cwd": "/original"}),
             _envelope({"items": [{
                 "id": "unrelated", "root": "/original", "additional_dirs": [],
             }]}),
@@ -428,9 +362,7 @@ async def test_remote_inbound_files_and_media_fallback_never_write_host_inbox(
     host.mkdir()
     client = FakeKimiClient()
     client.sessions = [{**_control_session(), "metadata": {"cwd": str(host)}}]
-    client.file_contexts["session-control"] = FileContext(
-        WorkspaceInfo("workspace", str(host), ()), str(host), "remote"
-    )
+    client.native_uploads.add("session-control")
     client.session_model = replace(client.session_model, capabilities=())
     router, _ = _router(tmp_path, client)
     adapter = FakeAdapter()
@@ -516,19 +448,6 @@ async def test_target_file_reads_are_scoped_to_native_session_without_host_fallb
         async def request(self, method, url, **kwargs):
             path = httpx.URL(url).path
             request = httpx.Request(method, url)
-            if path.endswith("/environment"):
-                return httpx.Response(
-                    200,
-                    json={
-                        "code": 0,
-                        "data": {
-                            "workspace_id": "workspace-fixture",
-                            "environment_id": "remote",
-                            "cwd": str(host),
-                        },
-                    },
-                    request=request,
-                )
             if path.endswith("fs:read"):
                 return httpx.Response(
                     200,
@@ -693,8 +612,7 @@ async def test_local_recorded_diff_expands_home_paths(tmp_path, monkeypatch, pre
                     "changes": [_change(path=str(tmp_path / "fixture.txt"))],
                 }
             ),
-            _envelope({"metadata": {"cwd": str(tmp_path)}}),
-            _envelope({"workspace_id": "workspace-fixture", "environment_id": "local"}),
+            _envelope({"workspace_id": "workspace-fixture", "cwd": str(tmp_path)}),
             _envelope({"items": [server.workspace]}),
             _envelope({"content": {"content": "before\n"}}),
             _envelope({"content": {"content": "after\n"}}),
@@ -780,8 +698,7 @@ async def test_recorded_deleted_fullwidth_tilde_path_is_literal(tmp_path, monkey
                     ],
                 }
             ),
-            _envelope({"metadata": {"cwd": str(tmp_path)}}),
-            _envelope({"workspace_id": "workspace", "environment_id": "local"}),
+            _envelope({"workspace_id": "workspace", "cwd": str(tmp_path)}),
             _envelope(
                 {
                     "items": [

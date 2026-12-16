@@ -921,12 +921,10 @@ async def test_native_file_history_uses_turn_number_for_changes_and_content() ->
         if path.endswith("/file-history/content"):
             assert request.url.params["turn_number"] == "41"
             return {"content": {"content": "old\n" if request.url.params["phase"] == "start" else "new\n"}}
-        if path.endswith("/environment"):
-            return {"workspace_id": "workspace-1", "environment_id": "local", "cwd": "/workspace"}
         if path.endswith("/workspaces"):
             return {"items": [{"id": "workspace-1", "root": "/workspace", "additional_dirs": []}]}
         if path.endswith("/sessions/session-1"):
-            return {"metadata": {"cwd": "/workspace"}}
+            return {"workspace_id": "workspace-1", "cwd": "/workspace"}
         raise AssertionError(path)
 
     client, http, _ = await _client([], respond)

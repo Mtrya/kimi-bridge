@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 
-KIMI_SEMANTIC_CONTRACT_VERSION = 17
+KIMI_SEMANTIC_CONTRACT_VERSION = 18
 KIMI_OPENAPI_TITLE = "Kimi Code Server API"
 KIMI_ASYNCAPI_TITLE = "Kimi Code WebSocket API"
 KIMI_WEBSOCKET_PATH = "/api/v1/ws"
@@ -302,7 +302,6 @@ KIMI_REST_OPERATIONS: dict[str, RestOperationContract] = {
         "/sessions",
         "/api/v1/sessions",
         request_examples=(
-            {"metadata": {"cwd": "/workspace"}, "environment_id": "remote-fixture", "environment_cwd": "/target/workspace"},
             {
                 "metadata": {"cwd": "/tmp/workspace"},
                 "title": "Compatibility probe",
@@ -367,7 +366,6 @@ KIMI_REST_OPERATIONS: dict[str, RestOperationContract] = {
         "/sessions/{session_id}:reload",
         "/api/v1/sessions/{session_id}:reload",
     ),
-    RestOperationContract("session_environment", "WorkspaceOperations.get_file_context", "GET", "/sessions/{session_id}/environment", "/api/v1/sessions/{session_id}/environment", response_fields=(_field("workspace_id", "string"), _field("environment_id", "string"), _field("cwd", "string", required=False))),
     RestOperationContract("list_workspaces", "WorkspaceOperations.get_file_context", "GET", "/workspaces", "/api/v1/workspaces", response_fields=(_field("items", "array"), _field("items.[].id", "string"), _field("items.[].root", "string"), _field("items.[].additional_dirs", "array"))),
     RestOperationContract("update_workspace", "WorkspaceOperations.change_workspace", "PATCH", "/workspaces/{workspace_id}", "/api/v1/workspaces/{workspace_id}", request_examples=({"additional_dirs": ["/workspace/additional"]},), response_fields=(_field("id", "string"), _field("root", "string"), _field("additional_dirs", "array"))),
     RestOperationContract("workspace_primary", "WorkspaceOperations.change_workspace", "POST", "/workspaces/{workspace_id}/primary", "/api/v1/workspaces/{workspace_id}/primary", request_examples=({"path": "/workspace/additional"},), response_fields=(_field("id", "string"), _field("root", "string"), _field("additional_dirs", "array"))),
@@ -375,7 +373,6 @@ KIMI_REST_OPERATIONS: dict[str, RestOperationContract] = {
     RestOperationContract("search_files", "WorkspaceOperations.list_workspace_files", "POST", "/sessions/{session_id}/fs:search", "/api/v1/sessions/{session_id}/{tail}", request_examples=({"query": "fixture", "limit": 50},), response_fields=(_field("items", "array"), _field("items.[].path", "string"), _field("items.[].name", "string"), _field("items.[].kind", "string"), _field("truncated", "boolean"))),
     RestOperationContract("read_file", "WorkspaceOperations.preview_workspace_file", "POST", "/sessions/{session_id}/fs:read", "/api/v1/sessions/{session_id}/{tail}", request_examples=({"path": "fixture.txt", "length": 8192, "encoding": "auto", "allow_external_symlinks": False},), response_fields=(_field("path", "string"), _field("content", "string"), _field("encoding", "string", values=("utf-8", "base64")), _field("size", "integer"), _field("is_binary", "boolean"), _field("truncated", "boolean"))),
     RestOperationContract("download_file", "WorkspaceOperations.download_workspace_file", "GET", "/sessions/{session_id}/fs/{path}:download", "/api/v1/sessions/{session_id}/fs/{*}", response_media_type="application/octet-stream"),
-    RestOperationContract("session_environments", "WorkspaceOperations.list_environments", "GET", "/sessions/{session_id}/environments", "/api/v1/sessions/{session_id}/environments", response_fields=(_field("environments", "array"), _field("environments.[].environment_id", "string"), _field("environments.[].type", "string", values=("local", "ssh", "docker", "command")), _field("environments.[].status", "string", values=("pending", "connecting", "ready", "disconnected", "disposed")))),
     RestOperationContract("file_changes", "FileHistoryOperations.get_file_changes", "GET", "/sessions/{session_id}/file-history/changes", "/api/v1/sessions/{session_id}/file-history/changes", query_examples=({"turn_number": 0},), response_fields=(_field("recorded", "boolean"), _field("changes", "array"), _field("changes.[].path", "string"), _field("changes.[].status", "string", values=("added", "modified", "deleted")), _field("changes.[].additions", "integer", "number"), _field("changes.[].deletions", "integer", "number"), _field("changes.[].binary", "boolean", required=False), _field("changes.[].oversize", "boolean", required=False))),
     RestOperationContract("file_change_content", "FileHistoryOperations.get_file_diff", "GET", "/sessions/{session_id}/file-history/content", "/api/v1/sessions/{session_id}/file-history/content", query_examples=({"turn_number": 0, "path": "fixture.txt", "phase": "start"}, {"turn_number": 0, "path": "fixture.txt", "phase": "end"}), response_fields=(_field("content", "object", required=False), _field("content.content", "string", required=False), _field("content.binary", "boolean", required=False))),
     RestOperationContract("list_plugins", "IntegrationOperations.list_plugins", "GET", "/plugins", "/api/v1/plugins", response_fields=(_field("plugins", "array"), _field("plugins.[].id", "string"), _field("plugins.[].display_name", "string"), _field("plugins.[].enabled", "boolean"), _field("plugins.[].state", "string", values=("ok", "error")), _field("plugins.[].version", "string", required=False), _field("plugins.[].skill_count", "number", "integer"), _field("plugins.[].mcp_server_count", "number", "integer"))),
