@@ -9,8 +9,7 @@ Commands are case-insensitive before the first space; arguments retain their cas
 | Command | Behavior |
 | --- | --- |
 | `/help` | Show the in-chat command index. |
-| `/new [workspace] [--env <id> [--cwd <environment-path>]]` | Create and bind a session with swarm mode off. The workspace belongs to the bridge host; target cwd belongs to the selected environment. |
-| `/environments` | List native configured local, SSH, Docker, and command targets and their connection state. |
+| `/new [workspace]` | Create and bind a session in the requested workspace with swarm mode off. |
 | `/archive` | Archive the bound session through Kimi, preserve its history, and clear every bridge chat binding to it. |
 | `/sessions` | List recent Kimi sessions and remember their displayed indices for `/switch`. |
 | `/sessions search <keyword>` | Search active sessions by title and workspace path. |
@@ -88,7 +87,7 @@ Recorded changes use the latest finished main turn while a new turn is running. 
 
 Model aliases and thinking efforts come from the live Kimi catalog. `/secondary-model` updates Kimi Code's global `[secondary_model]` configuration; it affects later subagent spawns in every session without changing existing subagents or primary session models. Pool descriptions guide Kimi's choice of model for a subtask. Adding the first entry sets the default; later additions and description edits keep it. Selecting a default adds that alias to an explicit pool if needed. Pool edits preserve Kimi's `force` setting; when enabled, subagent selection remains forced to the default. To remove entries, reset the pool, or disable `force`, edit Kimi Code's configuration and run `/reload` in the session to refresh.
 
-Use `/new /host/workspace --env target --cwd "/target/project with spaces"` to select an existing Kimi environment. Without flags, `/new` retains its usual workspace behavior and native default target. Target definitions and credentials stay in Kimi. `/status` shows the selected environment and target working directory; resuming a session restores its native target. File browsing, search, preview, delivery, and recorded history address that session’s target. A target failure is reported without a host-filesystem fallback.
+Since v1.5.0, use `/new [workspace]` without `--env` or `--cwd`. The bridge has retired `/environments` because Kimi Code 2.10.1 removed the environment selection API. Kimi restores existing sessions with their original targets. If a target is unavailable, use `/sessions` and `/switch` to choose another session or `/new` to start one. For restored remote sessions, `/status` shows the host workspace. Use relative paths with `/files` to address the session’s working directory.
 
 `/plugins` shows installed native state; `show` separates declared skills/MCP contributions from tools currently available to the bound session. Diagnostic severity counts are displayed; inspect detailed diagnostics and manage configuration or authentication in Kimi.
 
@@ -140,7 +139,7 @@ After Feishu login, approve the pre-filled tenant permissions, `im.message.recei
 
 | While a turn is busy | Commands |
 | --- | --- |
-| Reads remain available | `/help` and `/<command> ?`, `/sessions`, `/status`, bare `/title`, `/usage`, task list/filter/show, `/agents`/`/agents show`, `/todos [all]`, bare `/skills`, `/plugins`, `/mcp` tool/server/show inspection, bare `/model`, bare `/secondary-model`, bare `/effort`, bare `/plan`, bare `/swarm`, `/queue`, `/workspace`, `/files` list/search/show/changes/diff, `/environments`, `/goal`/`/goal status`, bare `/render-thinking` |
+| Reads remain available | `/help` and `/<command> ?`, `/sessions`, `/status`, bare `/title`, `/usage`, task list/filter/show, `/agents`/`/agents show`, `/todos [all]`, bare `/skills`, `/plugins`, `/mcp` tool/server/show inspection, bare `/model`, bare `/secondary-model`, bare `/effort`, bare `/plan`, bare `/swarm`, `/queue`, `/workspace`, `/files` list/search/show/changes/diff, `/goal`/`/goal status`, bare `/render-thinking` |
 | Mutations execute immediately | `/new`, `/switch`, `/fork`, `/restore`, `/mode`, `/model <alias>`, `/effort <effort>`, `/swarm on\|off`, `/title <text>`, `/secondary-model <alias>`, `/secondary-model set ...`, `/tasks cancel <n\|id>`, `/tasks background`, `/agents background`, `/btw`, queue submission/cancel/steer, `/goal edit`, `/goal pause`, `/goal cancel`, `/files send`, `/mcp restart`, `/workspace add`, `/workspace remove`, `/workspace primary`, `/render-thinking on\|off`, `/stop`, `/archive` |
 | Mutations reject instead of queueing | `/plan on\|off`, `/skills run ...`, `/compact`, `/undo`, goal creation, `/goal resume`, `/reload` |
 

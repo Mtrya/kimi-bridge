@@ -357,10 +357,7 @@ def _format_status(
     if profile.pending_interaction != "none":
         lines.append(f"Pending: {profile.pending_interaction}")
     lines.extend(("", "› **Working folder**", _inline_code(context.cwd)))
-    if context.environment_id != "local":
-        lines.append(f"Target: {context.environment_id}")
-        lines.append(f"Host workspace: {_inline_code(context.workspace.primary)}")
-    elif context.workspace.primary != context.cwd:
+    if context.workspace.primary != context.cwd:
         lines.append(f"Primary folder: {_inline_code(context.workspace.primary)}")
     lines.extend(("", f"Session ID: {_inline_code(profile.session_id)}", f"Kimi Code {server_version}"))
     return "\n".join(lines)

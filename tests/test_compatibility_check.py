@@ -267,6 +267,25 @@ def test_interaction_contract_checks_each_variant(
     assert expected in failures
 
 
+def test_turn_replay_validates_referenced_step_schema() -> None:
+    _, document = _minimal_documents()
+    components = document["components"]
+    components["schemas"] = {"TurnsTurnSteps": {"type": "array"}}
+    messages = components["messages"]
+    for name in ("turns", "turn", "item", "item_delta", "turns_removed"):
+        messages[name] = {"payload": {"type": "object"}}
+    messages["turn"]["payload"]["properties"] = {
+        "turn": {
+            "type": "object",
+            "properties": {"steps": {"$ref": "#/components/schemas/TurnsTurnSteps"}},
+            "required": ["steps"],
+        }
+    }
+    assert probe_module.probe_turns_replay(document).status == "pass"
+    components["schemas"]["TurnsTurnSteps"]["type"] = "object"
+    assert probe_module.probe_turns_replay(document).status == "fail"
+
+
 @pytest.mark.parametrize(
     "frame_name,frame_type,accepted",
     [
@@ -366,6 +385,10 @@ async def test_live_probe_monitors_native_subscription_pages_and_undo(
         async def is_session_archived(self, session_id: str) -> bool:
             return self.archived_session == session_id
 
+        async def preview_workspace_file(self, session_id: str, path: str) -> Any:
+            marker = tmp_path / "workspace" / path
+            return SimpleNamespace(text=marker.read_text(encoding="utf-8"))
+
         async def probe_subscription(self, session_id: str) -> None:
             subscription_calls.append(session_id)
 
@@ -413,6 +436,7 @@ async def test_live_probe_monitors_native_subscription_pages_and_undo(
         "runtime.behavior.turns.undo",
         "runtime.behavior.task.direct_commands",
         "runtime.behavior.session.profile_binding",
+        "runtime.behavior.session.workspace",
         "runtime.behavior.session.fork_restore",
     ):
         assert any(

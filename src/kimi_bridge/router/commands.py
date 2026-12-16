@@ -47,7 +47,7 @@ from .formatting import (
 )
 from .models import _CompactionWaiter
 from .integrations import _IntegrationMixin
-from .workspace import _WorkspaceMixin, _parse_new_options
+from .workspace import _WorkspaceMixin
 from .activity import _ActivityMixin
 from .session_controls import _SessionControlsMixin
 
@@ -94,8 +94,7 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
             )
         if command == "/new":
             try:
-                workspace_argument, environment_id, environment_cwd = _parse_new_options(argument)
-                workspace = await self._resolve_new_workspace(workspace_argument)
+                workspace = await self._resolve_new_workspace(argument)
             except ValueError as exc:
                 await self._send_chunked(adapter, conversation, str(exc))
                 return
@@ -107,14 +106,11 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
                 adapter,
                 conversation,
                 actor,
-                environment_id=environment_id,
-                environment_cwd=environment_cwd,
             )
-            target = await self._client.get_file_context(binding.session_id) if environment_id else None
             await self._send_chunked(
                 adapter,
                 conversation,
-                f"Created session **{title}**\nWorkspace: {binding.workspace}" + (f"\nEnvironment: {target.environment_id}\nTarget working directory: {target.cwd}" if target is not None else ""),
+                f"Created session **{title}**\nWorkspace: {binding.workspace}",
             )
             return
         if command == "/archive":
@@ -293,16 +289,6 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
                 actor,
                 argument,
             )
-            return
-        if command == "/environments":
-            if argument:
-                await self._send_chunked(adapter, conversation, "Usage: /environments")
-                return
-            binding = await self._require_binding(conversation_key, adapter, conversation)
-            if binding is not None:
-                environments = await self._client.list_environments(binding.session_id)
-                blocks = [f"**{item.id}** · {item.kind}\n{item.status}" for item in environments]
-                await self._send_chunked(adapter, conversation, "**Execution targets**\n\n" + "\n\n".join(blocks))
             return
         if command == "/workspace":
             await self._handle_workspace(conversation_key, adapter, conversation, argument)

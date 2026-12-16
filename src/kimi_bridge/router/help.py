@@ -19,7 +19,7 @@ HELP_TOKENS = ("?",)
 
 COMMAND_HELP: dict[str, CommandHelp] = {
     "/new": CommandHelp(
-        syntax="/new [workspace] [--env <id> [--cwd <environment-path>]]",
+        syntax="/new [workspace]",
         summary='start a session in a folder',
         section='Sessions',
         details="""**/new [workspace]**
@@ -29,10 +29,6 @@ Start a fresh session in a folder and switch this chat to it.
 **Try**
 - `/new` — use the configured default folder.
 - `/new /path/to/project` — work in another project.
-
-**Remote target**
-`/new "/host/project" --env <id> --cwd "/target/project"`
-Find configured targets with `/environments`.
 
 Work in the previous session keeps running.""",
     ),
@@ -554,19 +550,6 @@ Inspect tools and connections, or restart a server.
 
 **Scope**
 Native connection inspection/restart uses the most recently created session, only if live. Tools and configured authentication use your current session. Manage authentication and configuration in Kimi.""",
-    ),
-    "/environments": CommandHelp(
-        syntax="/environments",
-        summary='available execution targets',
-        section='Workspaces & files',
-        details="""**/environments**
-
-List local, SSH, Docker and command targets already configured in Kimi.
-
-**Use one**
-`/new /host/project --env <id> --cwd /target/project`
-
-The workspace belongs to the host; file operations use the selected target. Configure targets and credentials in Kimi.""",
     ),
     "/workspace": CommandHelp(
         syntax="/workspace [add|remove|primary <path>]",

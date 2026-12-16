@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -269,6 +270,14 @@ class _SessionMixin(_ObservationMixin):
         return matches
 
     async def _resolve_new_workspace(self, argument: str) -> Path:
+        if (
+            argument[:1] in {"'", '"'}
+            and argument.endswith(argument[0])
+            and argument.count(argument[0]) == 2
+        ):
+            argument = argument[1:-1]
+        elif re.search(r"(?:^|\s)--(?:env|cwd)(?:=|\s|$)", argument):
+            raise ValueError("Usage: /new [workspace]")
         if not argument:
             self._default_workspace.mkdir(parents=True, exist_ok=True)
             return self._default_workspace
@@ -287,22 +296,15 @@ class _SessionMixin(_ObservationMixin):
         adapter: PlatformAdapter,
         conversation: ConversationRef,
         actor: ActorRef,
-        *, environment_id: str | None = None, environment_cwd: str | None = None,
     ) -> ConversationBinding:
         permission_mode = self._default_permission_mode(adapter)
         model = await self._client.get_default_model()
-        environment = {}
-        if environment_id is not None:
-            environment["environment_id"] = environment_id
-        if environment_cwd is not None:
-            environment["environment_cwd"] = environment_cwd
         session_id = await self._client.create_session(
             str(workspace),
             title=title,
             model=model,
             permission_mode=permission_mode,
             swarm_mode=False,
-            **environment,
         )
         await self._verify_session_profile(
             session_id,

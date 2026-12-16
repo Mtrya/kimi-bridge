@@ -116,7 +116,7 @@ class FakeKimiClient:
         self.undo_calls: list[tuple[str, int]] = []
         self.undo_error: KimiServerAPIError | None = None
         self.goals: dict[str, GoalInfo] = {}
-        self.file_contexts: dict[str, FileContext] = {}
+        self.native_uploads: set[str] = set()
         self.plan_documents: dict[str, PlanDocument] = {}
         self.goal_subscription_ready: list[bool] = []
         self.models = [
@@ -326,9 +326,12 @@ class FakeKimiClient:
             GoalActivity(goal.objective, goal.status) if goal is not None else None,
         )
 
+    async def get_inbox_workspace(self, session_id: str) -> Path | None:
+        if session_id in self.native_uploads:
+            return None
+        return Path((await self.get_file_context(session_id)).cwd)
+
     async def get_file_context(self, session_id: str) -> FileContext:
-        if session_id in self.file_contexts:
-            return self.file_contexts[session_id]
         cwd = (await self.get_session(session_id))["metadata"]["cwd"]
         return FileContext(WorkspaceInfo("workspace:" + cwd, cwd, ()), cwd)
 
@@ -3822,12 +3825,36 @@ async def test_switch_stream_failure_is_visible_and_does_not_rebind(
     assert binding.session_id == "session-working"
 
 
-async def test_new_command_uses_requested_workspace_without_forwarding(
-    tmp_path: Path,
+@pytest.mark.parametrize("flag", ["--env remote", "--cwd target"])
+async def test_new_rejects_retired_options_even_if_a_directory_matches(
+    tmp_path: Path, flag: str,
 ) -> None:
     client = FakeKimiClient()
     adapter = FakeAdapter()
-    project = tmp_path / "project"
+    (tmp_path / "project").mkdir()
+    project = tmp_path / f"project {flag}"
+    project.mkdir()
+    router = ChatRouter(
+        client,  # type: ignore[arg-type]
+        state_store=StateStore(tmp_path / "state.json"),
+        default_workspace=tmp_path / "scratch",
+        model="kimi-code/k3",
+    )
+    try:
+        await router.handle_inbound(adapter, _message(f"/new {project}"))
+    finally:
+        await router.close()
+    assert not client.created
+    assert not client.prompts
+
+
+@pytest.mark.parametrize("quoted", [True, False])
+async def test_new_command_uses_requested_workspace_without_forwarding(
+    tmp_path: Path, quoted: bool,
+) -> None:
+    client = FakeKimiClient()
+    adapter = FakeAdapter()
+    project = tmp_path / ("project --env literal" if quoted else "project")
     project.mkdir()
     store = StateStore(tmp_path / "state.json")
     router = ChatRouter(
@@ -3837,7 +3864,8 @@ async def test_new_command_uses_requested_workspace_without_forwarding(
         model="kimi-code/k3",
     )
     try:
-        await router.handle_inbound(adapter, _message(f"/new {project}"))
+        argument = f'"{project}"' if quoted else str(project)
+        await router.handle_inbound(adapter, _message(f"/new {argument}"))
     finally:
         await router.close()
 

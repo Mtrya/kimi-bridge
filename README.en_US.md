@@ -63,7 +63,7 @@ For more detailed installation steps, platform-side setup, or customization, see
 - Edit-in-place streaming replies with router-side chunking; a separate thinking stream, interactive approvals, and questions where the platform supports them.
 - Native prompt queues, goal editing, busy model/effort changes, swarm controls, and agent/todo inspection; background work can report outcomes after you switch sessions.
 - Read-only side questions through `/btw`, with answers separate from the main turn.
-- Shared workspace folders, file browsing/search/preview/delivery, recorded changes and diffs, and selection of Kimi-configured execution environments.
+- Shared workspace folders, file browsing/search/preview/delivery, and recorded changes and diffs.
 - Inbound images, videos, files, and transcribed voice; plugin/MCP inspection, MCP restart requests, and available managed-account quota.
 - Private-chat allowlists, loopback-only Kimi server supervision, and a local `doctor` diagnostic.
 
@@ -74,7 +74,7 @@ Chat commands include:
 - sessions: `/new`, `/archive`, `/sessions`, `/switch`, `/fork`, `/restore`, `/status`, `/title`, `/history`, `/usage`, `/compact`, `/undo`;
 - control: `/mode`, `/model`, `/secondary-model`, `/effort`, `/plan`, `/swarm`, `/queue`, `/goal`, `/stop`, `/reload`;
 - activity and tools: `/agents`, `/todos`, `/tasks`, `/btw`, `/skills`, `/plugins`, `/mcp`;
-- workspace and output: `/workspace`, `/files`, `/environments`, `/render-thinking`.
+- workspace and output: `/workspace`, `/files`, `/render-thinking`.
 
 Type `/help` in chat or `/<command> ?` for usage; see the [command reference](docs/COMMANDS.md) for exact syntax and platform limits.
 

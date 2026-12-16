@@ -19,6 +19,7 @@ class FileServer:
     def __init__(self, cwd: Path):
         self.cwd = cwd
         self.primary = cwd
+        self.remote = False
         self.additional = []
         self.requests = []
 
@@ -40,10 +41,8 @@ class FileServer:
                 200, json={"code": code, "data": data, "msg": message}, request=request
             )
 
-        if path.endswith("/environment"):
-            return response(
-                {"workspace_id": "workspace-fixture", "environment_id": "local"}
-            )
+        if path == "/api/v1/config":
+            return response({"environments": {"away": {"type": "ssh"}}})
         if path == "/api/v1/workspaces":
             return response({"items": [self.workspace]})
         if "/workspaces/" in path:
@@ -74,7 +73,7 @@ class FileServer:
                 {
                     "id": path.rsplit("/", 1)[-1],
                     "workspace_id": "workspace-fixture",
-                    "metadata": {"cwd": str(self.cwd)},
+                    "cwd": str(self.primary if self.remote else self.cwd),
                 }
             )
         body = kwargs.get("json", {})
@@ -139,6 +138,40 @@ class FileServer:
             },
             request=request,
         )
+
+
+@pytest.mark.parametrize("remote", [False, True])
+async def test_inbox_requires_shared_session_directory(tmp_path: Path, remote: bool):
+    host = tmp_path / "host"
+    host.mkdir()
+    target = tmp_path / "target"
+    target.mkdir()
+    server = FileServer(target if remote else host)
+    server.primary = host
+    server.remote = remote
+    async with KimiServerClient(
+        "http://127.0.0.1:43123", "token", http_client=server
+    ) as client:
+        workspace = await client.get_inbox_workspace("session-1")
+    assert workspace == (None if remote else host)
+    assert not list(host.iterdir())
+    assert not list(target.iterdir())
+
+
+async def test_remote_preview_preserves_tilde_for_native_resolution(tmp_path: Path):
+    host = tmp_path / "host"
+    host.mkdir()
+    target = tmp_path / "target"
+    target.mkdir()
+    server = FileServer(target)
+    server.primary = host
+    server.remote = True
+    async with KimiServerClient(
+        "http://127.0.0.1:43123", "token", http_client=server
+    ) as client:
+        with pytest.raises(FileAccessError):
+            await client.preview_workspace_file("session-1", "~/note.txt")
+    assert server.requests[-1][2]["json"]["path"] == "~/note.txt"
 
 
 class FileClient(FakeKimiClient):

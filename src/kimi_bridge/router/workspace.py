@@ -240,11 +240,8 @@ def _folder_name(path: str) -> str:
 
 def _workspace_text(context: FileContext) -> str:
     info = context.workspace
-    local = context.environment_id == "local"
     roles = ["current"]
-    if not local:
-        roles.append("target")
-    elif context.cwd == info.primary:
+    if context.cwd == info.primary:
         roles.append("primary")
     elif context.cwd in info.additional:
         roles.append("additional")
@@ -253,10 +250,9 @@ def _workspace_text(context: FileContext) -> str:
     ]
     folders = [(info.primary, "primary"), *((path, "additional") for path in info.additional)]
     for path, role in folders:
-        if local and path == context.cwd:
+        if path == context.cwd:
             continue
-        label = role if local else f"{role} · host"
-        sections.append(f"· **{_folder_name(path)}** · {label}\n`{path}`")
+        sections.append(f"· **{_folder_name(path)}** · {role}\n`{path}`")
     return "\n\n".join(sections)
 
 
@@ -283,36 +279,3 @@ def _code_block(text: str) -> str:
         3, max((len(run) + 1 for run in re.findall(chr(96) + "+", text)), default=3)
     )
     return f"{fence}\n{text}\n{fence}"
-
-
-def _parse_new_options(argument: str) -> tuple[str, str | None, str | None]:
-    tokens = list(re.finditer(r'"[^"\n]*"|\'[^\'\n]*\'|\S+', argument))
-    flags = [
-        (match.start(), match.end(), match.group()[2:])
-        for match in tokens
-        if match.group() in {"--env", "--cwd"}
-    ]
-    if not flags:
-        return argument, None, None
-
-    def unquote(value: str) -> str:
-        if len(value) >= 2 and value[0] in {"'", chr(34)} and value[-1] == value[0]:
-            return value[1:-1]
-        return value
-
-    workspace = unquote(argument[: flags[0][0]].strip())
-    options = {}
-    for index, (_, end, flag) in enumerate(flags):
-        value = unquote(
-            argument[
-                end : flags[index + 1][0] if index + 1 < len(flags) else len(argument)
-            ].strip()
-        )
-        if not value or flag in options:
-            raise ValueError(
-                "Usage: /new [workspace] --env <id> [--cwd <environment-path>]"
-            )
-        options[flag] = value
-    if "cwd" in options and "env" not in options:
-        raise ValueError("--cwd requires --env")
-    return workspace, options.get("env"), options.get("cwd")

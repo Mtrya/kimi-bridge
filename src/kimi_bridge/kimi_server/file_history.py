@@ -10,7 +10,6 @@ from io import StringIO
 from pathlib import PureWindowsPath
 
 from .types import FileChange, FileChanges, FileDiff, RecordedTurn
-from .workspace import _local_input
 
 
 class FileHistoryOperations:
@@ -73,7 +72,7 @@ class FileHistoryOperations:
             (change for change in view.changes if key(change.path) == key(path)), None
         )
         if change is None:
-            expanded = _local_input(context, path)
+            expanded = await self._session_input(session_id, context, path)
             change = next(
                 (
                     change
