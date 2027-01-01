@@ -30,6 +30,7 @@ from .types import (
     PermissionMode,
     QueuedPrompt,
     SecondaryModelConfig,
+    SecondaryModelEntry,
     SessionProfile,
     SessionStatus,
     SessionUsage,
@@ -91,48 +92,34 @@ def _model_info_from_wire(value: dict[str, Any]) -> ModelInfo:
 
 def _secondary_model_config_from_wire(value: object) -> SecondaryModelConfig:
     if value is None:
-        return SecondaryModelConfig(default_model=None, models=None, force=False)
+        return SecondaryModelConfig()
     if not isinstance(value, dict):
-        raise KimiServerProtocolError(
-            "kimi server secondary_model configuration is not an object"
-        )
-
-    default_model = value.get("defaultModel")
-    if default_model is None:
-        default_model = value.get("default_model")
-    if default_model is None:
-        default_model = value.get("model")
-    if default_model is not None and (
-        not isinstance(default_model, str) or not default_model
+        raise KimiServerProtocolError("invalid secondary_model configuration")
+    raw = value.get("models", {})
+    providers = value.get("providers", [])
+    follow = value.get("followMain", False)
+    rule = value.get("rule", "")
+    if (
+        not isinstance(raw, dict)
+        or not isinstance(providers, list)
+        or not all(isinstance(item, str) and item for item in providers)
+        or not isinstance(follow, bool)
+        or not isinstance(rule, str)
     ):
-        raise KimiServerProtocolError(
-            "kimi server secondary_model configuration has an invalid default model"
-        )
+        raise KimiServerProtocolError("invalid secondary_model candidate settings")
 
-    raw_models = value.get("models")
-    models: tuple[tuple[str, str], ...] | None = None
-    if raw_models is not None:
-        if not isinstance(raw_models, dict) or not all(
-            isinstance(alias, str)
-            and alias
-            and isinstance(description, str)
-            for alias, description in raw_models.items()
+    entries = []
+    for alias, entry in raw.items():
+        description = entry.get("description", "") if isinstance(entry, dict) else entry
+        effort = entry.get("effort") if isinstance(entry, dict) else None
+        if (
+            not isinstance(alias, str) or not alias
+            or not isinstance(description, str)
+            or (effort is not None and not isinstance(effort, str))
         ):
-            raise KimiServerProtocolError(
-                "kimi server secondary_model configuration has an invalid model pool"
-            )
-        models = tuple(raw_models.items())
-
-    force = value.get("force", False)
-    if not isinstance(force, bool):
-        raise KimiServerProtocolError(
-            "kimi server secondary_model configuration has an invalid force value"
-        )
-    return SecondaryModelConfig(
-        default_model=default_model,
-        models=models,
-        force=force,
-    )
+            raise KimiServerProtocolError("invalid secondary_model candidate")
+        entries.append((alias, SecondaryModelEntry(description, effort)))
+    return SecondaryModelConfig(tuple(entries), tuple(providers), follow, rule)
 
 
 def _session_usage_from_wire(

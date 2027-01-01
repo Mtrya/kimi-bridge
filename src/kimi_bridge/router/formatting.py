@@ -285,27 +285,28 @@ def _format_models(current_model: str, models: list[ModelInfo]) -> str:
 def _format_secondary_models(
     config: SecondaryModelConfig, models: list[ModelInfo]
 ) -> str:
-    current = config.default_model or "primary model (inherited)"
-    pool = dict(config.models or ())
-    lines = [f"**Subagent default**\n{_inline_code(current)}", "Global · applies to future subagents."]
-    if config.force:
-        lines.append("Selection is forced to the default.")
+    pool = dict(config.models)
+    lines = ["**Subagent candidates**", "Global · applies to future subagents."]
+    if not (pool or config.providers):
+        lines.append("Follows the current session model and thinking effort.")
+    else:
+        lines.append(f"Include session model: {'yes' if config.follow_main else 'no'}")
+    if config.providers:
+        lines.append("All models from " + ", ".join(config.providers))
+    if config.rule:
+        lines.append(f"Selection rule: {config.rule}")
+
     lines.append("\n**Available models**")
-    for model in models:
-        display_name = model.display_name or "display name unavailable"
-        labels: list[str] = []
-        if model.alias == config.default_model:
-            labels.append("default")
-        if model.alias in pool:
-            labels.append("pool")
-        marker = f" [{', '.join(labels)}]" if labels else ""
-        description = pool.pop(model.alias, "")
-        hint = f"\n  {description}" if description else ""
-        lines.append(f"- **{model.alias}**{marker} · {display_name}{hint}")
-    for alias, description in pool.items():
-        marker = "default, pool" if alias == config.default_model else "pool"
-        hint = f"\n  {description}" if description else ""
-        lines.append(f"- **{alias}** [{marker}] · unavailable in catalog{hint}")
+    catalog = {m.alias: m.display_name or "display name unavailable" for m in models}
+    for alias in pool:
+        catalog.setdefault(alias, "unavailable in catalog")
+    for alias, name in catalog.items():
+        entry = pool.get(alias)
+        marker = " [pool]" if entry else ""
+        effort = f" · {entry.effort}" if entry and entry.effort else ""
+        lines.append(f"- **{alias}**{marker} · {name}{effort}")
+        if entry and entry.description:
+            lines.append(f"  {entry.description}")
     return "\n".join(lines)
 
 

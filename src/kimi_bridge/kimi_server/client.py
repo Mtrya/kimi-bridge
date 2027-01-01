@@ -64,6 +64,7 @@ from .types import (
     PromptOutcome,
     PromptSubmission,
     SecondaryModelConfig,
+    SecondaryModelEntry,
     ServerConnection,
     SessionArchiveUncertain,
     SessionProfile,
@@ -217,58 +218,27 @@ class KimiServerClient(WorkspaceOperations, FileHistoryOperations, IntegrationOp
         config = await self.get_config()
         return _secondary_model_config_from_wire(config.get("secondary_model"))
 
-    async def set_secondary_model(self, model: str) -> SecondaryModelConfig:
-        """Persist the global default model for newly spawned subagents."""
-
-        if not model:
-            raise ValueError("secondary model must be non-empty")
-        async with self._secondary_model_lock:
-            current = await self.get_secondary_model()
-            secondary_patch: dict[str, Any] = {"default_model": model}
-            if current.models is not None and model not in dict(current.models):
-                secondary_patch["models"] = {model: ""}
-            data = await self._request_operation(
-                "update_config",
-                json_body={"secondary_model": secondary_patch},
-            )
-            updated = _secondary_model_config_from_wire(data.get("secondary_model"))
-            if updated.default_model != model:
-                raise KimiServerProtocolError(
-                    f"kimi server did not persist secondary model {model!r}"
-                )
-            return updated
-
     async def set_secondary_model_entry(
         self, model: str, description: str
     ) -> SecondaryModelConfig:
-        """Add or describe a subagent pool entry without changing its default."""
+        """Merge one candidate description and retain its thinking effort."""
 
         if not model:
             raise ValueError("secondary model must be non-empty")
-        if model == "primary":
-            raise KimiServerOperationError(
-                "primary is reserved and cannot be a secondary model pool alias"
-            )
+        if model == "inherit":
+            raise KimiServerOperationError("inherit is reserved for the main model")
         async with self._secondary_model_lock:
             current = await self.get_secondary_model()
-            models = {model: description}
-            if (
-                current.models is None
-                and current.default_model is not None
-                and current.default_model != model
-            ):
-                models[current.default_model] = ""
-            patch: dict[str, Any] = {"models": models}
-            if current.default_model is None:
-                patch["default_model"] = model
+            entry = dict(current.models).get(model, SecondaryModelEntry())
+            # Kimi merges aliases but replaces the entire value of each edited alias.
+            value: str | dict[str, str] = description
+            if entry.effort is not None:
+                value = {"description": description, "effort": entry.effort}
             data = await self._request_operation(
-                "update_config", json_body={"secondary_model": patch}
+                "update_config", json_body={"secondary_model": {"models": {model: value}}}
             )
             updated = _secondary_model_config_from_wire(data.get("secondary_model"))
-            if (
-                updated.default_model != (current.default_model or model)
-                or dict(updated.models or ()).get(model) != description
-            ):
+            if dict(updated.models).get(model) != SecondaryModelEntry(description, entry.effort):
                 raise KimiServerProtocolError(
                     f"kimi server did not persist secondary model pool entry {model!r}"
                 )

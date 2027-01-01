@@ -517,13 +517,14 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
             return
 
         parts = argument.split(maxsplit=2)
-        editing_entry = parts[0] == "set"
-        if editing_entry and len(parts) != 3:
+        if parts[0] != "set" or len(parts) != 3:
             await self._send_chunked(
-                adapter, conversation, "Usage: /secondary-model set <alias> <description>"
+                adapter, conversation,
+                "Kimi Code uses subagent candidates. To add or describe one, use "
+                "/secondary-model set <alias> <description>.",
             )
             return
-        alias = parts[1] if editing_entry else argument
+        alias = parts[1]
         models = await self._client.list_models()
         if not any(model.alias == alias for model in models):
             await self._send_chunked(
@@ -533,21 +534,10 @@ class _CommandMixin(_SessionControlsMixin, _ActivityMixin, _WorkspaceMixin, _Int
                 "Use /secondary-model to list exact aliases.",
             )
             return
-        if editing_entry:
-            updated = await self._client.set_secondary_model_entry(alias, parts[2])
-            await self._send_chunked(
-                adapter,
-                conversation,
-                f"Secondary model pool entry: {alias}\n{parts[2]}\n"
-                f"Default secondary model: {updated.default_model}",
-            )
-            return
-        await self._client.set_secondary_model(alias)
+        await self._client.set_secondary_model_entry(alias, parts[2])
         await self._send_chunked(
-            adapter,
-            conversation,
-            f"Secondary model: {argument}\n"
-            "Saved in Kimi Code's global subagent model configuration.",
+            adapter, conversation,
+            f"Global subagent candidate: {alias}\n{parts[2]}",
         )
 
     async def _handle_plan(

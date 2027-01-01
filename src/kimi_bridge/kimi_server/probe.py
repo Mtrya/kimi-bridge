@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal
@@ -28,6 +29,19 @@ PROBED_LIFECYCLE_INVARIANTS = frozenset(
 )
 
 
+@contextmanager
+def _independent_check(
+    checks: list[KimiContractCheck], identifier: str, source: str
+) -> Iterator[None]:
+    """Keep unrelated runtime checks and previously collected evidence on failure."""
+    try:
+        yield
+    except Exception as exc:
+        checks.append(KimiContractCheck(
+            identifier, "runtime", "fail", f"{type(exc).__name__}: {exc}", source,
+        ))
+
+
 async def probe_kimi_compatibility(
     supervisor: KimiServerSupervisor,
     workspace: Path,
@@ -35,7 +49,7 @@ async def probe_kimi_compatibility(
     on_document: Callable[[Literal["openapi", "asyncapi"], dict[str, Any]], None]
     | None = None,
 ) -> KimiCompatibilityProbe:
-    """Check native contracts and lifecycle behavior without inference."""
+    """Exercise a disposable, credential-free server, including configuration writes."""
 
     runtime_checks: list[KimiContractCheck] = []
     connection = supervisor.connection
@@ -88,24 +102,60 @@ async def probe_kimi_compatibility(
 
         workspace.mkdir(parents=True, exist_ok=True)
         default_model = await client.get_default_model()
-        configured_secondary_model = await client.get_secondary_model()
-        secondary_alias = configured_secondary_model.default_model
-        if secondary_alias is None:
-            raise RuntimeError(
-                "compatibility probe requires a preconfigured secondary model"
+        with _independent_check(
+            runtime_checks, "runtime.behavior.secondary_model.persistence",
+            "KimiServerClient.set_secondary_model_entry",
+        ):
+            await client.set_secondary_model_entry(default_model, "updated")
+            config = await client.get_secondary_model()
+            entry = dict(config.models).get(default_model)
+            if entry is None or entry.description != "updated":
+                raise RuntimeError("secondary candidate description did not persist")
+            runtime_checks.append(
+                _pass(
+                    "runtime.behavior.secondary_model.persistence",
+                    "runtime",
+                    "the updated subagent candidate persists through public v1",
+                    "KimiServerClient.set_secondary_model_entry",
+                )
             )
-        secondary_model = await client.set_secondary_model(secondary_alias)
-        if secondary_model.default_model != secondary_alias:
-            raise RuntimeError("secondary model configuration did not persist")
-        runtime_checks.append(
-            _pass(
-                "runtime.behavior.secondary_model.persistence",
-                "runtime",
-                "the subagent model default persists through public v1",
-                "KimiServerClient.set_secondary_model",
+        session_id = None
+        with _independent_check(
+            runtime_checks, "runtime.lifecycle.session.create",
+            "KimiServerClient.create_session",
+        ):
+            session_id = await client.create_session(str(workspace), model=default_model)
+            runtime_checks.append(
+                _pass(
+                    "runtime.lifecycle.session.create",
+                    "runtime",
+                    "an empty session can be created without inference",
+                    "KimiServerClient.create_session",
+                )
             )
-        )
-        session_id = await client.create_session(str(workspace), model=default_model)
+        if session_id is not None:
+            await _probe_session(client, session_id, default_model, workspace, runtime_checks)
+
+    return KimiCompatibilityProbe(
+        product=supervisor.executable_identity.product.value,
+        version=version,
+        checks=tuple(sorted((*checks, *runtime_checks), key=lambda item: item.id)),
+        openapi=openapi,
+        asyncapi=asyncapi,
+    )
+
+
+async def _probe_session(
+    client: KimiServerClient,
+    session_id: str,
+    default_model: str,
+    workspace: Path,
+    runtime_checks: list[KimiContractCheck],
+) -> None:
+    with _independent_check(
+        runtime_checks, "runtime.behavior.session.profile_binding",
+        "KimiServerClient.update_profile",
+    ):
         await client.update_profile(session_id, model=default_model)
         if (await client.get_session_model(session_id)).alias != default_model:
             raise RuntimeError("the probe session did not retain its model binding")
@@ -117,14 +167,10 @@ async def probe_kimi_compatibility(
                 "KimiServerClient.update_profile/get_session_model",
             )
         )
-        runtime_checks.append(
-            _pass(
-                "runtime.lifecycle.session.create",
-                "runtime",
-                "an empty session can be created without inference",
-                "KimiServerClient.create_session",
-            )
-        )
+    with _independent_check(
+        runtime_checks, "runtime.behavior.session.workspace",
+        "KimiServerClient.preview_workspace_file",
+    ):
         with TemporaryDirectory(dir=workspace) as folder:
             marker = Path(folder) / "session.txt"
             marker.write_text(session_id, encoding="utf-8")
@@ -141,6 +187,10 @@ async def probe_kimi_compatibility(
                 "WorkspaceOperations.preview_workspace_file",
             )
         )
+    with _independent_check(
+        runtime_checks, "runtime.lifecycle.websocket.subscribe",
+        "KimiServerClient.probe_subscription",
+    ):
         await client.probe_subscription(session_id)
         runtime_checks.extend(
             (
@@ -166,6 +216,10 @@ async def probe_kimi_compatibility(
                 ),
             )
         )
+    with _independent_check(
+        runtime_checks, "runtime.lifecycle.websocket.turns_page_resume",
+        "KimiServerClient.probe_subscription",
+    ):
         await client.probe_subscription(session_id)
         runtime_checks.append(
             _pass(
@@ -176,6 +230,10 @@ async def probe_kimi_compatibility(
                 "KimiServerClient.probe_subscription",
             )
         )
+    with _independent_check(
+        runtime_checks, "runtime.behavior.turns_snapshot",
+        "KimiServerClient.get_snapshot",
+    ):
         snapshot = await client.get_snapshot(session_id)
         if snapshot["messages"]["items"] or snapshot["in_flight_turn"] is not None:
             raise RuntimeError("new probe session has unexpected conversation content")
@@ -188,6 +246,10 @@ async def probe_kimi_compatibility(
                 "KimiServerClient.get_snapshot",
             )
         )
+    with _independent_check(
+        runtime_checks, "runtime.behavior.session.fork_restore",
+        "KimiServerClient.fork_session",
+    ):
         fork_id = await client.fork_session(session_id)
         if fork_id == session_id:
             raise RuntimeError("session fork did not create a distinct session")
@@ -204,6 +266,10 @@ async def probe_kimi_compatibility(
                 "KimiServerClient.fork_session/restore_session",
             )
         )
+    with _independent_check(
+        runtime_checks, "runtime.behavior.task.direct_commands",
+        "KimiServerClient.get_task/cancel_task",
+    ):
         for command in (client.get_task, client.cancel_task):
             try:
                 await command(session_id, "missing-canary-task")
@@ -220,6 +286,10 @@ async def probe_kimi_compatibility(
                 "KimiServerClient.get_task/cancel_task",
             )
         )
+    with _independent_check(
+        runtime_checks, "runtime.behavior.turns.undo",
+        "KimiServerClient.submit_prompt/cancel_prompt/undo_session",
+    ):
         await _probe_native_undo(client, session_id)
         runtime_checks.append(
             _pass(
@@ -231,14 +301,6 @@ async def probe_kimi_compatibility(
                 "KimiServerClient.submit_prompt/cancel_prompt/undo_session",
             )
         )
-
-    return KimiCompatibilityProbe(
-        product=supervisor.executable_identity.product.value,
-        version=version,
-        checks=tuple(sorted((*checks, *runtime_checks), key=lambda item: item.id)),
-        openapi=openapi,
-        asyncapi=asyncapi,
-    )
 
 
 async def _probe_native_undo(client: KimiServerClient, session_id: str) -> None:
