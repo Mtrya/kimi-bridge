@@ -49,7 +49,7 @@ async def probe_kimi_compatibility(
     on_document: Callable[[Literal["openapi", "asyncapi"], dict[str, Any]], None]
     | None = None,
 ) -> KimiCompatibilityProbe:
-    """Check native contracts and lifecycle behavior without inference."""
+    """Exercise a disposable, credential-free server, including configuration writes."""
 
     runtime_checks: list[KimiContractCheck] = []
     connection = supervisor.connection
@@ -119,160 +119,22 @@ async def probe_kimi_compatibility(
                     "KimiServerClient.set_secondary_model_entry",
                 )
             )
-        session_id = await client.create_session(str(workspace), model=default_model)
-        runtime_checks.append(
-            _pass(
-                "runtime.lifecycle.session.create",
-                "runtime",
-                "an empty session can be created without inference",
-                "KimiServerClient.create_session",
-            )
-        )
+        session_id = None
         with _independent_check(
-            runtime_checks, "runtime.behavior.session.profile_binding",
-            "KimiServerClient.update_profile",
+            runtime_checks, "runtime.lifecycle.session.create",
+            "KimiServerClient.create_session",
         ):
-            await client.update_profile(session_id, model=default_model)
-            if (await client.get_session_model(session_id)).alias != default_model:
-                raise RuntimeError("the probe session did not retain its model binding")
+            session_id = await client.create_session(str(workspace), model=default_model)
             runtime_checks.append(
                 _pass(
-                    "runtime.behavior.session.profile_binding",
+                    "runtime.lifecycle.session.create",
                     "runtime",
-                    "the session model persists after an explicit profile update",
-                    "KimiServerClient.update_profile/get_session_model",
+                    "an empty session can be created without inference",
+                    "KimiServerClient.create_session",
                 )
             )
-        with _independent_check(
-            runtime_checks, "runtime.behavior.session.workspace",
-            "KimiServerClient.preview_workspace_file",
-        ):
-            with TemporaryDirectory(dir=workspace) as folder:
-                marker = Path(folder) / "session.txt"
-                marker.write_text(session_id, encoding="utf-8")
-                preview = await client.preview_workspace_file(
-                    session_id, marker.relative_to(workspace).as_posix()
-                )
-                if preview.text != session_id:
-                    raise RuntimeError("session could not read its workspace file")
-            runtime_checks.append(
-                _pass(
-                    "runtime.behavior.session.workspace",
-                    "runtime",
-                    "session file preview resolves relative paths in the original workspace",
-                    "WorkspaceOperations.preview_workspace_file",
-                )
-            )
-        with _independent_check(
-            runtime_checks, "runtime.lifecycle.websocket.subscribe",
-            "KimiServerClient.probe_subscription",
-        ):
-            await client.probe_subscription(session_id)
-            runtime_checks.extend(
-                (
-                    _pass(
-                        "runtime.lifecycle.websocket.subscribe_resumes",
-                        "runtime",
-                        "subscribe resumes the session and its response precedes "
-                        "the initial agent and conversation frames",
-                        "KimiServerClient.probe_subscription",
-                    ),
-                    _pass(
-                        "runtime.lifecycle.websocket.response_before_agent_burst",
-                        "runtime",
-                        "task.list, agent, usage, goal, todo, and an authoritative "
-                        "turns page follow the subscription response",
-                        "KimiServerClient.probe_subscription",
-                    ),
-                    _pass(
-                        "runtime.lifecycle.websocket.bearer_auth",
-                        "runtime",
-                        "the WebSocket accepts the managed bearer header",
-                        "KimiServerClient.probe_subscription",
-                    ),
-                )
-            )
-            await client.probe_subscription(session_id)
-            runtime_checks.append(
-                _pass(
-                    "runtime.lifecycle.websocket.turns_page_resume",
-                    "runtime",
-                    "a fresh subscription supplies an authoritative turns page "
-                    "without a sequence cursor",
-                    "KimiServerClient.probe_subscription",
-                )
-            )
-        with _independent_check(
-            runtime_checks, "runtime.behavior.turns_snapshot",
-            "KimiServerClient.get_snapshot",
-        ):
-            snapshot = await client.get_snapshot(session_id)
-            if snapshot["messages"]["items"] or snapshot["in_flight_turn"] is not None:
-                raise RuntimeError("new probe session has unexpected conversation content")
-            runtime_checks.append(
-                _pass(
-                    "runtime.behavior.turns_snapshot",
-                    "runtime",
-                    "the native turns page forms an empty snapshot without a "
-                    "sequence watermark",
-                    "KimiServerClient.get_snapshot",
-                )
-            )
-        with _independent_check(
-            runtime_checks, "runtime.behavior.session.fork_restore",
-            "KimiServerClient.fork_session",
-        ):
-            fork_id = await client.fork_session(session_id)
-            if fork_id == session_id:
-                raise RuntimeError("session fork did not create a distinct session")
-            await client.archive_session(fork_id)
-            if not await client.is_session_archived(fork_id):
-                raise RuntimeError("session fork was not archived")
-            restored_id = await client.restore_session(fork_id)
-            if restored_id != fork_id or await client.is_session_archived(fork_id):
-                raise RuntimeError("archived fork did not restore its native identity")
-            runtime_checks.append(
-                _pass(
-                    "runtime.behavior.session.fork_restore", "runtime",
-                    "an empty fork can be archived and explicitly restored without inference",
-                    "KimiServerClient.fork_session/restore_session",
-                )
-            )
-        with _independent_check(
-            runtime_checks, "runtime.behavior.task.direct_commands",
-            "KimiServerClient.get_task/cancel_task",
-        ):
-            for command in (client.get_task, client.cancel_task):
-                try:
-                    await command(session_id, "missing-canary-task")
-                except KimiServerAPIError as exc:
-                    if exc.code != 40406:
-                        raise
-                else:
-                    raise RuntimeError("the server accepted a nonexistent task")
-            runtime_checks.append(
-                _pass(
-                    "runtime.behavior.task.direct_commands",
-                    "runtime",
-                    "direct task watch and stop preserve native missing-task responses",
-                    "KimiServerClient.get_task/cancel_task",
-                )
-            )
-        with _independent_check(
-            runtime_checks, "runtime.behavior.turns.undo",
-            "KimiServerClient.submit_prompt/cancel_prompt/undo_session",
-        ):
-            await _probe_native_undo(client, session_id)
-            runtime_checks.append(
-                _pass(
-                    "runtime.behavior.turns.undo",
-                    "runtime",
-                    "an unreachable loopback provider opened a turn without inference; "
-                    "prompt cancellation ended it and native undo confirmed its opaque "
-                    "ID and removed it",
-                    "KimiServerClient.submit_prompt/cancel_prompt/undo_session",
-                )
-            )
+        if session_id is not None:
+            await _probe_session(client, session_id, default_model, workspace, runtime_checks)
 
     return KimiCompatibilityProbe(
         product=supervisor.executable_identity.product.value,
@@ -281,6 +143,164 @@ async def probe_kimi_compatibility(
         openapi=openapi,
         asyncapi=asyncapi,
     )
+
+
+async def _probe_session(
+    client: KimiServerClient,
+    session_id: str,
+    default_model: str,
+    workspace: Path,
+    runtime_checks: list[KimiContractCheck],
+) -> None:
+    with _independent_check(
+        runtime_checks, "runtime.behavior.session.profile_binding",
+        "KimiServerClient.update_profile",
+    ):
+        await client.update_profile(session_id, model=default_model)
+        if (await client.get_session_model(session_id)).alias != default_model:
+            raise RuntimeError("the probe session did not retain its model binding")
+        runtime_checks.append(
+            _pass(
+                "runtime.behavior.session.profile_binding",
+                "runtime",
+                "the session model persists after an explicit profile update",
+                "KimiServerClient.update_profile/get_session_model",
+            )
+        )
+    with _independent_check(
+        runtime_checks, "runtime.behavior.session.workspace",
+        "KimiServerClient.preview_workspace_file",
+    ):
+        with TemporaryDirectory(dir=workspace) as folder:
+            marker = Path(folder) / "session.txt"
+            marker.write_text(session_id, encoding="utf-8")
+            preview = await client.preview_workspace_file(
+                session_id, marker.relative_to(workspace).as_posix()
+            )
+            if preview.text != session_id:
+                raise RuntimeError("session could not read its workspace file")
+        runtime_checks.append(
+            _pass(
+                "runtime.behavior.session.workspace",
+                "runtime",
+                "session file preview resolves relative paths in the original workspace",
+                "WorkspaceOperations.preview_workspace_file",
+            )
+        )
+    with _independent_check(
+        runtime_checks, "runtime.lifecycle.websocket.subscribe",
+        "KimiServerClient.probe_subscription",
+    ):
+        await client.probe_subscription(session_id)
+        runtime_checks.extend(
+            (
+                _pass(
+                    "runtime.lifecycle.websocket.subscribe_resumes",
+                    "runtime",
+                    "subscribe resumes the session and its response precedes "
+                    "the initial agent and conversation frames",
+                    "KimiServerClient.probe_subscription",
+                ),
+                _pass(
+                    "runtime.lifecycle.websocket.response_before_agent_burst",
+                    "runtime",
+                    "task.list, agent, usage, goal, todo, and an authoritative "
+                    "turns page follow the subscription response",
+                    "KimiServerClient.probe_subscription",
+                ),
+                _pass(
+                    "runtime.lifecycle.websocket.bearer_auth",
+                    "runtime",
+                    "the WebSocket accepts the managed bearer header",
+                    "KimiServerClient.probe_subscription",
+                ),
+            )
+        )
+    with _independent_check(
+        runtime_checks, "runtime.lifecycle.websocket.turns_page_resume",
+        "KimiServerClient.probe_subscription",
+    ):
+        await client.probe_subscription(session_id)
+        runtime_checks.append(
+            _pass(
+                "runtime.lifecycle.websocket.turns_page_resume",
+                "runtime",
+                "a fresh subscription supplies an authoritative turns page "
+                "without a sequence cursor",
+                "KimiServerClient.probe_subscription",
+            )
+        )
+    with _independent_check(
+        runtime_checks, "runtime.behavior.turns_snapshot",
+        "KimiServerClient.get_snapshot",
+    ):
+        snapshot = await client.get_snapshot(session_id)
+        if snapshot["messages"]["items"] or snapshot["in_flight_turn"] is not None:
+            raise RuntimeError("new probe session has unexpected conversation content")
+        runtime_checks.append(
+            _pass(
+                "runtime.behavior.turns_snapshot",
+                "runtime",
+                "the native turns page forms an empty snapshot without a "
+                "sequence watermark",
+                "KimiServerClient.get_snapshot",
+            )
+        )
+    with _independent_check(
+        runtime_checks, "runtime.behavior.session.fork_restore",
+        "KimiServerClient.fork_session",
+    ):
+        fork_id = await client.fork_session(session_id)
+        if fork_id == session_id:
+            raise RuntimeError("session fork did not create a distinct session")
+        await client.archive_session(fork_id)
+        if not await client.is_session_archived(fork_id):
+            raise RuntimeError("session fork was not archived")
+        restored_id = await client.restore_session(fork_id)
+        if restored_id != fork_id or await client.is_session_archived(fork_id):
+            raise RuntimeError("archived fork did not restore its native identity")
+        runtime_checks.append(
+            _pass(
+                "runtime.behavior.session.fork_restore", "runtime",
+                "an empty fork can be archived and explicitly restored without inference",
+                "KimiServerClient.fork_session/restore_session",
+            )
+        )
+    with _independent_check(
+        runtime_checks, "runtime.behavior.task.direct_commands",
+        "KimiServerClient.get_task/cancel_task",
+    ):
+        for command in (client.get_task, client.cancel_task):
+            try:
+                await command(session_id, "missing-canary-task")
+            except KimiServerAPIError as exc:
+                if exc.code != 40406:
+                    raise
+            else:
+                raise RuntimeError("the server accepted a nonexistent task")
+        runtime_checks.append(
+            _pass(
+                "runtime.behavior.task.direct_commands",
+                "runtime",
+                "direct task watch and stop preserve native missing-task responses",
+                "KimiServerClient.get_task/cancel_task",
+            )
+        )
+    with _independent_check(
+        runtime_checks, "runtime.behavior.turns.undo",
+        "KimiServerClient.submit_prompt/cancel_prompt/undo_session",
+    ):
+        await _probe_native_undo(client, session_id)
+        runtime_checks.append(
+            _pass(
+                "runtime.behavior.turns.undo",
+                "runtime",
+                "an unreachable loopback provider opened a turn without inference; "
+                "prompt cancellation ended it and native undo confirmed its opaque "
+                "ID and removed it",
+                "KimiServerClient.submit_prompt/cancel_prompt/undo_session",
+            )
+        )
 
 
 async def _probe_native_undo(client: KimiServerClient, session_id: str) -> None:

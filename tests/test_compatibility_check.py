@@ -319,9 +319,9 @@ def test_usage_frame_type_must_match_a_dispatched_alias(
     assert ("websocket.message.usage.frame_type" in failures) is not accepted
 
 
-@pytest.mark.parametrize("persisted", [True, False])
+@pytest.mark.parametrize("failure", [None, "persistence", "creation", "subscription"])
 async def test_live_probe_monitors_native_subscription_pages_and_undo(
-    persisted: bool,
+    failure: str | None,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -331,7 +331,7 @@ async def test_live_probe_monitors_native_subscription_pages_and_undo(
     class FakeProbeClient:
         def __init__(self) -> None:
             self.created_profiles: list[dict[str, Any]] = []
-            self.secondary_model_updates: list[str] = []
+            self.candidates = {"kimi-code/k3": SimpleNamespace(description="initial")}
 
         async def __aenter__(self) -> FakeProbeClient:
             return self
@@ -364,13 +364,16 @@ async def test_live_probe_monitors_native_subscription_pages_and_undo(
             raise KimiServerAPIError(40406, "task not found")
 
         async def get_secondary_model(self) -> Any:
-            return SimpleNamespace(models={"kimi-code/k3": SimpleNamespace(description="updated" if persisted else "initial")})
+            return SimpleNamespace(models=self.candidates)
 
         async def set_secondary_model_entry(self, model: str, description: str) -> None:
-            self.secondary_model_updates.append(model)
+            if failure != "persistence":
+                self.candidates[model] = SimpleNamespace(description=description)
 
         async def create_session(self, _workspace: str, **profile: Any) -> str:
             self.created_profiles.append(profile)
+            if failure == "creation":
+                raise RuntimeError("session unavailable")
             return "session-1"
 
         async def fork_session(self, session_id: str) -> str:
@@ -392,6 +395,8 @@ async def test_live_probe_monitors_native_subscription_pages_and_undo(
 
         async def probe_subscription(self, session_id: str) -> None:
             subscription_calls.append(session_id)
+            if failure == "subscription" and len(subscription_calls) == 1:
+                raise RuntimeError("initial subscription rejected")
 
         async def get_snapshot(self, _session_id: str) -> dict[str, Any]:
             return {
@@ -425,14 +430,22 @@ async def test_live_probe_monitors_native_subscription_pages_and_undo(
     )
 
     assert client.created_profiles == [{"model": "kimi-code/k3"}]
-    assert client.secondary_model_updates == ["kimi-code/k3"]
-    candidate = next(item for item in result.checks if item.id == "runtime.behavior.secondary_model.persistence")
-    assert candidate.status == ("pass" if persisted else "fail")
+    statuses = {item.id: item.status for item in result.checks}
+    assert statuses["runtime.behavior.secondary_model.persistence"] == (
+        "fail" if failure == "persistence" else "pass"
+    )
+    if failure == "creation":
+        assert statuses["runtime.lifecycle.session.create"] == "fail"
+        assert not subscription_calls and not undo_calls
+        return
     assert subscription_calls == ["session-1", "session-1"]
     assert undo_calls == ["session-1"]
+    if failure == "subscription":
+        assert statuses["runtime.lifecycle.websocket.subscribe"] == "fail"
+    else:
+        assert statuses["runtime.lifecycle.websocket.subscribe_resumes"] == "pass"
+        assert statuses["runtime.lifecycle.websocket.response_before_agent_burst"] == "pass"
     for identifier in (
-        "runtime.lifecycle.websocket.subscribe_resumes",
-        "runtime.lifecycle.websocket.response_before_agent_burst",
         "runtime.lifecycle.websocket.turns_page_resume",
         "runtime.behavior.turns_snapshot",
         "runtime.behavior.turns.replay",
@@ -442,9 +455,7 @@ async def test_live_probe_monitors_native_subscription_pages_and_undo(
         "runtime.behavior.session.workspace",
         "runtime.behavior.session.fork_restore",
     ):
-        assert any(
-            item.id == identifier and item.status == "pass" for item in result.checks
-        )
+        assert statuses[identifier] == "pass"
 
 
 async def test_native_undo_probe_cancels_retrying_turn_before_undo() -> None:

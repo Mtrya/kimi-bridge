@@ -230,6 +230,7 @@ class KimiServerClient(WorkspaceOperations, FileHistoryOperations, IntegrationOp
         async with self._secondary_model_lock:
             current = await self.get_secondary_model()
             entry = dict(current.models).get(model, SecondaryModelEntry())
+            # Kimi merges aliases but replaces the entire value of each edited alias.
             value: str | dict[str, str] = description
             if entry.effort is not None:
                 value = {"description": description, "effort": entry.effort}
