@@ -212,12 +212,19 @@ class ModelInfo:
 
 
 @dataclass(frozen=True, slots=True)
-class SecondaryModelConfig:
-    """Global subagent-model selection resolved by the managed server."""
+class SecondaryModelEntry:
+    description: str = ""
+    effort: str | None = None
 
-    default_model: str | None
-    models: tuple[tuple[str, str], ...] | None
-    force: bool
+
+@dataclass(frozen=True, slots=True)
+class SecondaryModelConfig:
+    """Global candidate selection for newly spawned subagents."""
+
+    models: tuple[tuple[str, SecondaryModelEntry], ...] = ()
+    providers: tuple[str, ...] = ()
+    follow_main: bool = False
+    rule: str = ""
 
 
 @dataclass(frozen=True, slots=True)

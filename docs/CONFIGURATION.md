@@ -20,6 +20,8 @@ kimi-bridge reads `~/.kimi-bridge/config.toml` by default. `--config PATH` selec
 
 Only these keys have an effect. Permission mode and thinking rendering are per-conversation settings controlled with `/mode` and `/render-thinking`. QQ and WeChat force `auto` because they cannot present interactive prompts.
 
+Kimi Code stores subagent candidates in its own `[secondary_model]` configuration. When upgrading from 2.10, check the candidate list with [`/secondary-model`](COMMANDS.md). To retain a fixed choice, configure that model as the sole candidate in Kimi Code.
+
 ## Credential and allowlist keys
 
 | Table/key | Type | Default | Meaning |

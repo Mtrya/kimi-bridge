@@ -41,6 +41,7 @@ from kimi_bridge.kimi_server import (
     PromptDelivery,
     PromptMedia,
     SecondaryModelConfig,
+    SecondaryModelEntry,
     ServerConnection,
     SessionArchiveUncertain,
     SessionNotice,
@@ -1364,170 +1365,46 @@ async def test_control_and_inspection_methods_use_public_v1_shapes() -> None:
     assert stop_request["task_id"] == "bash-1"
 
 
-async def test_secondary_model_config_supports_legacy_and_pool_shapes() -> None:
-    http = FakeHttpClient(
-        [
-            _envelope({}),
-            _envelope({"secondary_model": {"model": "kimi-code/legacy"}}),
-            _envelope(
-                {
-                    "secondary_model": {
-                        "defaultModel": "kimi-code/fast",
-                        "models": {
-                            "kimi-code/k3": "hard tasks",
-                            "kimi-code/fast": "fast tasks",
-                        },
-                        "force": False,
-                    }
-                }
-            ),
-        ]
-    )
-    client = KimiServerClient(
-        "http://127.0.0.1:43123", "token-1", http_client=http
-    )
-
-    assert await client.get_secondary_model() == SecondaryModelConfig(
-        default_model=None, models=None, force=False
-    )
-    assert await client.get_secondary_model() == SecondaryModelConfig(
-        default_model="kimi-code/legacy", models=None, force=False
-    )
-    assert await client.get_secondary_model() == SecondaryModelConfig(
-        default_model="kimi-code/fast",
-        models=(
-            ("kimi-code/k3", "hard tasks"),
-            ("kimi-code/fast", "fast tasks"),
-        ),
-        force=False,
-    )
-
-
-@pytest.mark.parametrize("force", [False, True])
-async def test_set_secondary_model_extends_an_existing_model_pool(force: bool) -> None:
-    http = FakeHttpClient(
-        [
-            _envelope(
-                {
-                    "secondary_model": {
-                        "defaultModel": "kimi-code/k3",
-                        "force": force,
-                        "models": {"kimi-code/k3": "hard tasks"},
-                    }
-                }
-            ),
-            _envelope(
-                {
-                    "secondary_model": {
-                        "defaultModel": "kimi-code/fast",
-                        "force": force,
-                        "models": {
-                            "kimi-code/k3": "hard tasks",
-                            "kimi-code/fast": "",
-                        },
-                    }
-                }
-            ),
-        ]
-    )
-    client = KimiServerClient(
-        "http://127.0.0.1:43123", "token-1", http_client=http
-    )
-
-    updated = await client.set_secondary_model("kimi-code/fast")
-
-    assert updated.default_model == "kimi-code/fast"
-    assert updated.force is force
-    assert http.requests[-1][0:2] == (
-        "POST",
-        "http://127.0.0.1:43123/api/v1/config",
-    )
-    assert http.requests[-1][2]["json"] == {
-        "secondary_model": {
-            "default_model": "kimi-code/fast",
-            "models": {"kimi-code/fast": ""},
-        }
+async def test_secondary_model_candidates_preserve_effort_and_merge_description() -> None:
+    current = {
+        "followMain": True,
+        "providers": ["kimi-code"],
+        "rule": "Choose by complexity",
+        "models": {"fast": "Quick tasks", "smart": {"effort": "high"}},
     }
-
-
-@pytest.mark.parametrize(
-    ("current", "patch", "persisted"),
-    [
-        (
-            {},
-            {"default_model": "kimi-code/fast", "models": {"kimi-code/fast": "Fast tasks"}},
-            {"defaultModel": "kimi-code/fast", "models": {"kimi-code/fast": "Fast tasks"}},
-        ),
-        (
-            {"defaultModel": "kimi-code/k3"},
-            {"models": {"kimi-code/fast": "Fast tasks", "kimi-code/k3": ""}},
-            {"defaultModel": "kimi-code/k3", "models": {"kimi-code/fast": "Fast tasks", "kimi-code/k3": ""}},
-        ),
-        (
-            {"defaultModel": "kimi-code/fast"},
-            {"models": {"kimi-code/fast": "Fast tasks"}},
-            {"defaultModel": "kimi-code/fast", "models": {"kimi-code/fast": "Fast tasks"}},
-        ),
-        (
-            {"defaultModel": "kimi-code/k3", "models": {"kimi-code/k3": "Hard tasks", "kimi-code/fast": "Old hint"}},
-            {"models": {"kimi-code/fast": "Fast tasks"}},
-            {"defaultModel": "kimi-code/k3", "models": {"kimi-code/k3": "Hard tasks", "kimi-code/fast": "Fast tasks"}},
-        ),
-    ],
-    ids=["first-entry", "implicit-default", "describe-default", "edit-entry"],
-)
-@pytest.mark.parametrize("force", [False, True])
-async def test_set_secondary_model_entry_uses_merge_and_preserves_default(
-    current: dict[str, Any], patch: dict[str, Any], persisted: dict[str, Any], force: bool,
-) -> None:
-    current = {**current, "force": force}
-    persisted = {**persisted, "force": force}
+    entry = {"description": "Hard tasks", "effort": "high"}
+    persisted = {**current, "models": {"fast": "Quick tasks", "smart": entry}}
     http = FakeHttpClient([
         _envelope({"secondary_model": current}),
         _envelope({"secondary_model": persisted}),
     ])
     client = KimiServerClient("http://127.0.0.1:43123", "token-1", http_client=http)
-
-    updated = await client.set_secondary_model_entry("kimi-code/fast", "Fast tasks")
-
-    assert [request[0] for request in http.requests] == ["GET", "POST"]
-    assert http.requests[-1][1] == "http://127.0.0.1:43123/api/v1/config"
-    assert http.requests[-1][2]["json"] == {"secondary_model": patch}
-    assert updated.force is force
-    assert updated.default_model == persisted["defaultModel"]
-    assert dict(updated.models or ()) == persisted["models"]
+    updated = await client.set_secondary_model_entry("smart", "Hard tasks")
+    assert http.requests[-1][2]["json"] == {"secondary_model": {"models": {"smart": entry}}}
+    assert updated == SecondaryModelConfig(
+        models=(("fast", SecondaryModelEntry("Quick tasks")),
+                ("smart", SecondaryModelEntry("Hard tasks", "high"))),
+        providers=("kimi-code",), follow_main=True, rule="Choose by complexity",
+    )
 
 
 async def test_secondary_model_pool_rejects_reserved_alias() -> None:
-    http = FakeHttpClient([
-        _envelope({"secondary_model": {"defaultModel": "kimi-code/k3", "force": True}}),
-    ])
+    http = FakeHttpClient([])
     client = KimiServerClient("http://127.0.0.1:43123", "token-1", http_client=http)
-
     with pytest.raises(KimiServerOperationError):
-        await client.set_secondary_model_entry("primary", "Fast tasks")
+        await client.set_secondary_model_entry("inherit", "Fast tasks")
+    assert not http.requests
 
-    assert all(request[0] == "GET" for request in http.requests)
 
-
-@pytest.mark.parametrize(
-    "persisted",
-    [
-        {"defaultModel": "kimi-code/k3", "models": {"kimi-code/fast": "Old hint"}},
-        {"defaultModel": "kimi-code/fast", "models": {"kimi-code/fast": "Fast tasks"}},
-    ],
-)
-async def test_secondary_model_entry_checks_persisted_description_and_default(
-    persisted: dict[str, Any],
-) -> None:
+@pytest.mark.parametrize("entry", ["old", {"description": "new"}, {"effort": 1}])
+async def test_secondary_model_entry_checks_persisted_candidate(entry: Any) -> None:
     http = FakeHttpClient([
-        _envelope({"secondary_model": {"defaultModel": "kimi-code/k3"}}),
-        _envelope({"secondary_model": persisted}),
+        _envelope({"secondary_model": {"models": {"fast": {"effort": "low"}}}}),
+        _envelope({"secondary_model": {"models": {"fast": entry}}}),
     ])
     client = KimiServerClient("http://127.0.0.1:43123", "token-1", http_client=http)
-
     with pytest.raises(KimiServerProtocolError):
-        await client.set_secondary_model_entry("kimi-code/fast", "Fast tasks")
+        await client.set_secondary_model_entry("fast", "new")
 
 
 @pytest.mark.parametrize("rejected", [False, True])
@@ -3022,15 +2899,11 @@ async def test_archive_lost_acknowledgement_checks_stored_metadata(archived: boo
     ]
 
 
-@pytest.mark.parametrize("select_default", [False, True])
-async def test_concurrent_secondary_model_updates_use_fresh_configuration(select_default: bool) -> None:
+async def test_concurrent_secondary_model_updates_use_fresh_configuration() -> None:
     reading = asyncio.Event()
     release = asyncio.Event()
-    initial = {"defaultModel": "fast", "models": {"fast": "Quick tasks"}}
-    updated = {
-        "defaultModel": "smart" if select_default else "fast",
-        "models": {"fast": "Quick tasks", "smart": "" if select_default else "Hard tasks"},
-    }
+    initial = {"models": {"fast": "Quick tasks"}}
+    updated = {"models": {"fast": "Quick tasks", "smart": "Hard tasks"}}
 
     class PausingHttpClient(FakeHttpClient):
         async def request(self, method: str, url: str, **kwargs: Any) -> FakeResponse:
@@ -3050,18 +2923,12 @@ async def test_concurrent_secondary_model_updates_use_fresh_configuration(select
     first = asyncio.create_task(client.set_secondary_model_entry("fast", "Quick tasks"))
     await reading.wait()
     second = asyncio.create_task(
-        client.set_secondary_model("smart") if select_default
-        else client.set_secondary_model_entry("smart", "Hard tasks")
+        client.set_secondary_model_entry("smart", "Hard tasks")
     )
     await asyncio.sleep(0)
     release.set()
     results = await asyncio.gather(first, second)
     assert [request[0] for request in http.requests] == ["GET", "POST", "GET", "POST"]
-    assert results[0].default_model == "fast"
-    assert results[1].default_model == updated["defaultModel"]
-    assert dict(results[1].models or ()) == updated["models"]
-    patch = http.requests[-1][2]["json"]["secondary_model"]
-    assert patch == (
-        {"default_model": "smart", "models": {"smart": ""}}
-        if select_default else {"models": {"smart": "Hard tasks"}}
-    )
+    assert dict(results[0].models) == {"fast": SecondaryModelEntry("Quick tasks")}
+    assert dict(results[1].models)["smart"].description == "Hard tasks"
+    assert http.requests[-1][2]["json"]["secondary_model"] == {"models": {"smart": "Hard tasks"}}

@@ -248,19 +248,15 @@ KIMI_REST_OPERATIONS: dict[str, RestOperationContract] = {
     ),
     RestOperationContract(
         "update_config",
-        "KimiServerClient.set_secondary_model/set_secondary_model_entry",
+        "KimiServerClient.set_secondary_model_entry",
         "POST",
         "/config",
         "/api/v1/config",
         request_examples=(
-            {"secondary_model": {"default_model": "kimi-code/k3"}},
-            {
-                "secondary_model": {
-                    "default_model": "kimi-code/k3",
-                    "models": {"kimi-code/k3": ""},
-                }
-            },
             {"secondary_model": {"models": {"kimi-code/k3": "Hard tasks"}}},
+            {"secondary_model": {"models": {
+                "kimi-code/k3": {"description": "Hard tasks", "effort": "high"}
+            }}},
         ),
         request_fields=(_field("secondary_model", "object", required=False),),
         response_fields=(_field("secondary_model", "object", required=False),),

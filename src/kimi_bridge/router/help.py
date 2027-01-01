@@ -211,22 +211,17 @@ QQ and WeChat use fixed auto mode and auto-approve plans. Feishu and Telegram st
 Changes apply to later requests, including while busy. If the current effort is unsupported, Kimi uses the model's default or off.""",
     ),
     "/secondary-model": CommandHelp(
-        syntax="/secondary-model [alias] | set <alias> <description>",
+        syntax="/secondary-model [set <alias> <description>]",
         summary='models for future subagents',
         section='Settings',
         details="""**/secondary-model**
 
-Choose models for newly spawned subagents across all sessions.
+View global model candidates for new subagents across all sessions.
 
-**Use**
-- `/secondary-model` — see the default, pool and available models.
-- `/secondary-model <alias>` — choose the default.
-- `/secondary-model set <alias> <description>` — add or describe a pool entry.
+- `/secondary-model` lists configured candidates, selection settings and catalog aliases.
+- `/secondary-model set <alias> <description>` adds a candidate or updates its description while preserving its thinking effort.
 
-**Scope**
-This is a global Kimi setting. Existing agents keep their models. With no selection, subagents inherit the primary model. The first pool entry becomes the default; later additions keep it.
-
-Remove entries, reset the pool or change forced selection in Kimi's configuration, then `/reload`.""",
+An empty pool follows the session model. A single candidate binds automatically. With multiple candidates, Kimi chooses for each task. Manage providers, follow mode, selection rules and removals in Kimi Code, then use `/reload`.""",
     ),
     "/effort": CommandHelp(
         syntax="/effort [effort]",

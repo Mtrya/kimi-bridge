@@ -55,6 +55,7 @@ from kimi_bridge.kimi_server import (
     PromptSubmission,
     PromptSubmissionUncertain,
     SecondaryModelConfig,
+    SecondaryModelEntry,
     SessionArchiveUncertain,
     PromptMedia,
     SessionProfile,
@@ -97,8 +98,7 @@ class FakeKimiClient:
         self.server_version = "0.28.1"
         self.server_version_checks = 0
         self.default_model = "kimi-code/k3"
-        self.secondary_model = SecondaryModelConfig(None, None, False)
-        self.secondary_model_updates: list[str] = []
+        self.secondary_model = SecondaryModelConfig()
         self.secondary_model_entry_updates: list[tuple[str, str]] = []
         self.reloads: list[str] = []
         self.reload_error: KimiServerAPIError | None = None
@@ -239,18 +239,6 @@ class FakeKimiClient:
         return self.default_model
 
     async def get_secondary_model(self) -> SecondaryModelConfig:
-        return self.secondary_model
-
-    async def set_secondary_model(self, model: str) -> SecondaryModelConfig:
-        self.secondary_model_updates.append(model)
-        models = self.secondary_model.models
-        if models is not None and model not in dict(models):
-            models = (*models, (model, ""))
-        self.secondary_model = SecondaryModelConfig(
-            default_model=model,
-            models=models,
-            force=self.secondary_model.force,
-        )
         return self.secondary_model
 
     async def set_secondary_model_entry(
@@ -1845,7 +1833,7 @@ async def test_model_and_effort_commands_use_exact_catalog_and_profile_inheritan
     assert client.prompts[-1][2] == {"permission_mode": "manual"}
 
 
-async def test_secondary_model_command_updates_global_pool_without_a_session(
+async def test_secondary_model_listing_and_retired_shortcuts_leave_pool_unchanged(
     tmp_path: Path,
 ) -> None:
     client = FakeKimiClient()
@@ -1861,9 +1849,10 @@ async def test_secondary_model_command_updates_global_pool_without_a_session(
         )
     )
     client.secondary_model = SecondaryModelConfig(
-        default_model="kimi-code/k3",
-        models=(("kimi-code/k3", "hard tasks"),),
-        force=False,
+        models=(("kimi-code/k3", SecondaryModelEntry("hard tasks", "high")),),
+        follow_main=True,
+        providers=("external-provider",),
+        rule="Match complexity",
     )
     adapter = FakeAdapter()
     router = ChatRouter(
@@ -1885,14 +1874,11 @@ async def test_secondary_model_command_updates_global_pool_without_a_session(
         await router.close()
 
     texts = [text for _message_ref, _conversation, text in adapter.sent]
-    listings = [text for text in texts if "**Available models**" in text]
-    default_row = next(line for line in listings[0].splitlines() if "kimi-code/k3" in line and "pool" in line)
-    assert "default" in default_row
-    assert "hard tasks" in listings[0]
-    default_row = next(line for line in listings[1].splitlines() if "kimi-code/fast" in line and "pool" in line)
-    assert "default" in default_row
-    assert any("Unknown model alias: K3" in text for text in texts)
-    assert client.secondary_model_updates == ["kimi-code/fast"]
+    assert texts[0] == texts[-1]
+    assert not client.secondary_model_entry_updates
+    assert all(value in texts[0] for value in (
+        "kimi-code/k3", "hard tasks", "high", "external-provider", "Match complexity",
+    ))
     assert client.sessions == []
 
 
@@ -1910,7 +1896,7 @@ async def test_secondary_model_entry_command_parses_and_validates_without_a_sess
     tmp_path: Path, argument: str, updates: list[tuple[str, str]],
 ) -> None:
     client = FakeKimiClient()
-    client.secondary_model = SecondaryModelConfig("kimi-code/k3", None, False)
+    client.secondary_model = SecondaryModelConfig()
     adapter = FakeAdapter()
     router = ChatRouter(
         client,  # type: ignore[arg-type]
@@ -1924,7 +1910,6 @@ async def test_secondary_model_entry_command_parses_and_validates_without_a_sess
         await router.close()
 
     assert client.secondary_model_entry_updates == updates
-    assert client.secondary_model_updates == []
     assert client.sessions == []
     assert len(adapter.sent) == 1
 
@@ -1932,7 +1917,7 @@ async def test_secondary_model_entry_command_parses_and_validates_without_a_sess
 async def test_secondary_model_listing_includes_unavailable_pool_entries(tmp_path: Path) -> None:
     client = FakeKimiClient()
     client.secondary_model = SecondaryModelConfig(
-        "missing-alias", (("missing-alias", "Specialized reasoning"),), False
+        models=(("missing-alias", SecondaryModelEntry("Specialized reasoning")),)
     )
     adapter = FakeAdapter()
     router = ChatRouter(
@@ -2668,7 +2653,6 @@ async def test_busy_state_matrix_allows_native_settings_and_task_controls(
         "/skills",
         "/mcp",
         "/title Busy Rename",
-        "/secondary-model kimi-code/fast",
         "/secondary-model set kimi-code/fast Low latency tasks",
         "/effort max",
         "/model kimi-code/fast",
@@ -2695,7 +2679,6 @@ async def test_busy_state_matrix_allows_native_settings_and_task_controls(
     assert client.cancelled_tasks == [("session-control", "task-1")]
     assert client.activated_skills == []
     assert client.reloads == []
-    assert client.secondary_model_updates == ["kimi-code/fast"]
     assert client.secondary_model_entry_updates == [("kimi-code/fast", "Low latency tasks")]
     texts = [text for _message_ref, _conversation, text in adapter.sent]
     busy_rejections = [text for text in texts if text.startswith("Session is busy.")]

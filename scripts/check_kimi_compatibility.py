@@ -1524,8 +1524,8 @@ def _write_probe_config(kimi_home: Path) -> None:
     (kimi_home / "config.toml").write_text(
         f"""default_model = "{PROBE_MODEL_ALIAS}"
 
-[secondary_model]
-default_model = "{PROBE_MODEL_ALIAS}"
+[secondary_model.models]
+"{PROBE_MODEL_ALIAS}" = "initial"
 
 [providers.{PROBE_PROVIDER_ID}]
 type = "openai"

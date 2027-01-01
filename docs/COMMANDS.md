@@ -25,7 +25,7 @@ Commands are case-insensitive before the first space; arguments retain their cas
 | `/undo [count]` | Undo a positive number of history steps; default `1`; the confirmation recaps the newest 2 messages. |
 | `/mode <manual\|auto\|yolo>` | Set the session permission mode where the adapter supports it. |
 | `/model [alias]` | Show the current model and catalog aliases, or select an alias. |
-| `/secondary-model [alias]` | Show the default, pool descriptions, and catalog aliases for newly spawned subagents, or select a default globally. |
+| `/secondary-model` | Show global subagent candidates, descriptions, thinking efforts, providers, follow mode, selection rule and catalog aliases. |
 | `/secondary-model set <alias> <description>` | Add a subagent pool entry or replace its description; the description is the remaining text, with no quoting required. |
 | `/effort [effort]` | Show or set an effort advertised for the active model. |
 | `/plan [on\|off]` | Show or explicitly set plan mode. |
@@ -85,7 +85,9 @@ To work in a different project, start a session with `/new /path/to/project`, or
 
 Recorded changes use the latest finished main turn while a new turn is running. A diff selected from a changes view keeps that turn; an explicit path uses the latest finished turn. Kimi Code 2.5.2 records Edit/Write targets, so a deletion performed only through Bash may have no recorded change. Diff comparisons are limited to 128 Ki characters and 2,000 lines per side, with an 8,192-character output preview. A file absent from the recorded list is distinguished from unavailable before/after content; binary and oversize results are also labelled.
 
-Model aliases and thinking efforts come from the live Kimi catalog. `/secondary-model` updates Kimi Code's global `[secondary_model]` configuration; it affects later subagent spawns in every session without changing existing subagents or primary session models. Pool descriptions guide Kimi's choice of model for a subtask. Adding the first entry sets the default; later additions and description edits keep it. Selecting a default adds that alias to an explicit pool if needed. Pool edits preserve Kimi's `force` setting; when enabled, subagent selection remains forced to the default. To remove entries, reset the pool, or disable `force`, edit Kimi Code's configuration and run `/reload` in the session to refresh.
+Model aliases and thinking efforts come from the live Kimi catalog. `/secondary-model set` edits Kimi Code's global candidate pool for future subagents across sessions. Updating a description preserves the candidate's effort and other settings. An empty pool follows the current session. One candidate binds automatically. With several candidates, Kimi chooses for each task. Configure providers, follow mode, rules and removals in Kimi Code, then use `/reload` in the session.
+
+Kimi Code 2.11 retired the subagent default and forced selection. The former `/secondary-model <alias>` command now returns guidance without changing the pool. To pin a model, select it as the only candidate in Kimi Code. Review old `[secondary_model]` settings when upgrading, especially configurations that relied on `default_model` or `force`.
 
 Since v1.5.0, use `/new [workspace]` without `--env` or `--cwd`. The bridge has retired `/environments` because Kimi Code 2.10.1 removed the environment selection API. Kimi restores existing sessions with their original targets. If a target is unavailable, use `/sessions` and `/switch` to choose another session or `/new` to start one. For restored remote sessions, `/status` shows the host workspace. Use relative paths with `/files` to address the session’s working directory.
 
@@ -140,7 +142,7 @@ After Feishu login, approve the pre-filled tenant permissions, `im.message.recei
 | While a turn is busy | Commands |
 | --- | --- |
 | Reads remain available | `/help` and `/<command> ?`, `/sessions`, `/status`, bare `/title`, `/usage`, task list/filter/show, `/agents`/`/agents show`, `/todos [all]`, bare `/skills`, `/plugins`, `/mcp` tool/server/show inspection, bare `/model`, bare `/secondary-model`, bare `/effort`, bare `/plan`, bare `/swarm`, `/queue`, `/workspace`, `/files` list/search/show/changes/diff, `/goal`/`/goal status`, bare `/render-thinking` |
-| Mutations execute immediately | `/new`, `/switch`, `/fork`, `/restore`, `/mode`, `/model <alias>`, `/effort <effort>`, `/swarm on\|off`, `/title <text>`, `/secondary-model <alias>`, `/secondary-model set ...`, `/tasks cancel <n\|id>`, `/tasks background`, `/agents background`, `/btw`, queue submission/cancel/steer, `/goal edit`, `/goal pause`, `/goal cancel`, `/files send`, `/mcp restart`, `/workspace add`, `/workspace remove`, `/workspace primary`, `/render-thinking on\|off`, `/stop`, `/archive` |
+| Mutations execute immediately | `/new`, `/switch`, `/fork`, `/restore`, `/mode`, `/model <alias>`, `/effort <effort>`, `/swarm on\|off`, `/title <text>`, `/secondary-model set ...`, `/tasks cancel <n\|id>`, `/tasks background`, `/agents background`, `/btw`, queue submission/cancel/steer, `/goal edit`, `/goal pause`, `/goal cancel`, `/files send`, `/mcp restart`, `/workspace add`, `/workspace remove`, `/workspace primary`, `/render-thinking on\|off`, `/stop`, `/archive` |
 | Mutations reject instead of queueing | `/plan on\|off`, `/skills run ...`, `/compact`, `/undo`, goal creation, `/goal resume`, `/reload` |
 
 A normal non-command message sent during a running turn is submitted and steered into that turn at Kimi's next step boundary. Steering is not an immediate interrupt; an in-flight tool call can finish.

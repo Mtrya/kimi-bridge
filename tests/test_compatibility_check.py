@@ -319,7 +319,9 @@ def test_usage_frame_type_must_match_a_dispatched_alias(
     assert ("websocket.message.usage.frame_type" in failures) is not accepted
 
 
+@pytest.mark.parametrize("persisted", [True, False])
 async def test_live_probe_monitors_native_subscription_pages_and_undo(
+    persisted: bool,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -362,11 +364,10 @@ async def test_live_probe_monitors_native_subscription_pages_and_undo(
             raise KimiServerAPIError(40406, "task not found")
 
         async def get_secondary_model(self) -> Any:
-            return SimpleNamespace(default_model="kimi-code/k3")
+            return SimpleNamespace(models={"kimi-code/k3": SimpleNamespace(description="updated" if persisted else "initial")})
 
-        async def set_secondary_model(self, model: str) -> Any:
+        async def set_secondary_model_entry(self, model: str, description: str) -> None:
             self.secondary_model_updates.append(model)
-            return SimpleNamespace(default_model=model)
 
         async def create_session(self, _workspace: str, **profile: Any) -> str:
             self.created_profiles.append(profile)
@@ -425,6 +426,8 @@ async def test_live_probe_monitors_native_subscription_pages_and_undo(
 
     assert client.created_profiles == [{"model": "kimi-code/k3"}]
     assert client.secondary_model_updates == ["kimi-code/k3"]
+    candidate = next(item for item in result.checks if item.id == "runtime.behavior.secondary_model.persistence")
+    assert candidate.status == ("pass" if persisted else "fail")
     assert subscription_calls == ["session-1", "session-1"]
     assert undo_calls == ["session-1"]
     for identifier in (
@@ -1048,12 +1051,12 @@ def test_probe_config_defines_credential_free_primary_and_secondary_models(
     with (tmp_path / "config.toml").open("rb") as config_file:
         config = tomllib.load(config_file)
     alias = config["default_model"]
-    secondary_alias = config["secondary_model"]["default_model"]
+    secondary_models = config["secondary_model"]["models"]
     model = config["models"][alias]
     provider = config["providers"][model["provider"]]
 
     assert alias == checker.PROBE_MODEL_ALIAS
-    assert secondary_alias == checker.PROBE_MODEL_ALIAS
+    assert secondary_models[alias]
     assert model["model"]
     assert model["max_context_size"] > 0
     assert provider["type"] == "openai"
